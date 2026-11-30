@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **The card updates itself.** The card file is now served so that the browser asks Home Assistant on every page load whether it has changed, and gets a short "not modified" until an update of the integration brings a new one. A new version of the card so arrives on its own, without a hard reload. The resource URL needs no `?v=…`; existing resource entries keep working.
+
 ## 1.7.6 — 2026-11-24
 
 - **Diagnostics without distances.** The diagnostics download no longer contains distances: the state of the map markers (their distance from the home zone), distance sensors and every distance field are redacted, like the coordinates already were. The points they lead to are public, so a handful of distances was enough to work out where they were measured from. If you posted a diagnostics file publicly, consider removing it.
