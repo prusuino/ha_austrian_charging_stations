@@ -1,7 +1,7 @@
 # Austrian Charging Stations (ladestellen.at)
 
 [![marketplace_badge](https://img.shields.io/badge/Marketplace-Default-41BDF5.svg)](https://hacs.xyz/docs/marketplace/)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://github.com/prusuino/ha_austrian_charging_stations/blob/main/LICENSE)
 [![Release](https://img.shields.io/github/v/release/prusuino/ha_austrian_charging_stations)](https://github.com/prusuino/ha_austrian_charging_stations/releases)
 [![Validate](https://github.com/prusuino/ha_austrian_charging_stations/actions/workflows/validate.yml/badge.svg)](https://github.com/prusuino/ha_austrian_charging_stations/actions/workflows/validate.yml)
 [![Tests](https://github.com/prusuino/ha_austrian_charging_stations/actions/workflows/tests.yml/badge.svg)](https://github.com/prusuino/ha_austrian_charging_stations/actions/workflows/tests.yml)
@@ -50,7 +50,7 @@ If ladestellen.at later rejects the stored key (revoked, expired, re-registered 
 
 | Entity | Type | Description |
 |---|---|---|
-| `geo_location.charging_station_...` (English) / `geo_location.ladestation_...` (German) — see [Addressing the map markers](#addressing-the-map-markers) | Geo-location | One per matching charging **site** (charge points at the same station are grouped). State = distance from your configured location (km). The map label shows availability — "6/7 available" for multi-connector sites, the plain status for single chargers — refreshed live on every update; the marker goes unavailable while the data source is unreachable. Attributes: available/total count, max power (kW), plug types, operator, address, opening hours. |
+| `geo_location.charging_station_...` (English) / `geo_location.ladestation_...` (German) — see [Addressing the map markers](https://github.com/prusuino/ha_austrian_charging_stations#addressing-the-map-markers) | Geo-location | One per matching charging **site** (charge points at the same station are grouped). State = distance from your configured location (km). The map label shows availability — "6/7 available" for multi-connector sites, the plain status for single chargers — refreshed live on every update; the marker goes unavailable while the data source is unreachable. Attributes: available/total count, max power (kW), plug types, operator, address, opening hours. |
 | `sensor.at_charging_stations_available_<radius>km_<id>` | Sensor | Count of currently available charge points matching the active filters within the radius. Attributes include totals, active filter values, the plug types/operators found in range, and `available_by_plug_type` — the available count per plug type as a dictionary. |
 | `sensor.at_charging_stations_available_<radius>km_<id>_<plug>` | Sensor | Optional, one per plug type selected in the integration's **Configure** dialog (e.g. `..._ccs`, `..._type2`): count of available charge points offering that plug type. Respects the minimum-power and operator filters but ignores the live plug-type/status filters — filtering the map to Type 2 doesn't zero your "free CCS" count. |
 | `number.at_charging_stations_min_power_kw_<radius>km_<id>` | Number | Minimum power filter (kW) — e.g. set to 50 to only show fast chargers. Takes effect immediately. |
@@ -108,7 +108,7 @@ The registry reports connector types in two coexisting vocabularies (legacy keys
 
 `<name>` is the favorite's name (your custom name, otherwise the station name from the registry) as a slug, `<id>` the last four characters of the config entry id — `sensor.at_charging_station_favorite_hauptbahnhof_linz_k7qa_power_kw`. Two favorites can share a name (the same site pinned twice, two chargers named after the same street), and the `<id>` part keeps their entities apart. As with the radius entities, these ids are suggested on first creation only; favorites set up with earlier versions keep the ids they have.
 
-The [dashboard strategy](#dashboard) below lays all six out for you, without you building a card by hand.
+The [dashboard strategy](https://github.com/prusuino/ha_austrian_charging_stations#dashboard) below lays all six out for you, without you building a card by hand.
 
 ### Favorite site
 
@@ -124,7 +124,7 @@ The [dashboard strategy](#dashboard) below lays all six out for you, without you
 | `sensor.at_charging_station_favorite_location_<name>_<id>_connector_<n>_operator` | Sensor | Operator of charge point `<n>`. |
 | `sensor.at_charging_station_favorite_location_<name>_<id>_connector_<n>_station_id` | Sensor | The charge point's own EvseID (diagnostic). |
 
-`<name>` and `<id>` are as for a favorite charge point above (`sensor.at_charging_station_favorite_location_hauptbahnhof_linz_k7qa_connector_1_status`). One set of these six per charge point is created automatically. The [dashboard strategy](#dashboard) below renders the site's summary and per-charge-point state without you building a card by hand.
+`<name>` and `<id>` are as for a favorite charge point above (`sensor.at_charging_station_favorite_location_hauptbahnhof_linz_k7qa_connector_1_status`). One set of these six per charge point is created automatically. The [dashboard strategy](https://github.com/prusuino/ha_austrian_charging_stations#dashboard) below renders the site's summary and per-charge-point state without you building a card by hand.
 
 Favorites (charge point or site) intentionally have no `geo_location` map marker — the radius overview already covers map display, so a favorite is tracked purely via its sensors, keeping the map free of clutter.
 
@@ -156,7 +156,7 @@ The integration serves the card file, but registering it as a Lovelace resource 
 | URL | `/ladestellen_at_files/austrian-charging-stations-card.js` |
 | Resource type | JavaScript module |
 
-Then reload the page (Ctrl/Cmd+Shift+R). The same file also contains the [dashboard strategy](#dashboard), so this one resource covers both.
+Then reload the page (Ctrl/Cmd+Shift+R). The same file also contains the [dashboard strategy](https://github.com/prusuino/ha_austrian_charging_stations#dashboard), so this one resource covers both.
 
 Afterwards the card appears in the card picker as **Austrian Charging Stations Card**, with a visual editor for all options:
 
@@ -226,7 +226,7 @@ Entity names, the device name, and the dropdown filter values adapt automaticall
 
 The integration ships a **dashboard strategy**: a recipe Home Assistant renders in the browser, rather than a dashboard written into your configuration. Nothing is stored, nothing is overwritten, and the result follows your setup — add a favorite and it appears on the next page load; delete one and it is gone, with no leftover card.
 
-Requires the card [registered as a resource](#adding-the-card-as-a-resource) (the strategy ships in the same file). Then:
+Requires the card [registered as a resource](https://github.com/prusuino/ha_austrian_charging_stations#adding-the-card-as-a-resource) (the strategy ships in the same file). Then:
 
 1. **Settings → Dashboards → + Add dashboard → New dashboard from scratch**, give it a name.
 2. Open it, then **✏️ (edit) → ⋮ → Raw configuration editor**.
@@ -306,14 +306,14 @@ The integration is listed in the Marketplace default catalog (formerly the HACS 
 
 ## Setup
 
-1. Get your free API key (see [API key](#api-key) above).
+1. Get your free API key (see [API key](https://github.com/prusuino/ha_austrian_charging_stations#api-key) above).
 2. Go to **Settings → Devices & Services → Add Integration**.
 3. Search for **"Austrian Charging Stations (ladestellen.at)"**.
 4. Choose a mode:
    - **Radius overview**: enter your API key; latitude/longitude default to your Home Assistant home location, set the radius (km). Done — add the integration again for a different location or radius. Adjust the filters afterwards via the `number`/`select` entities.
    - **Favorite charge point**: enter the charge point's EvseID directly (printed on the charger, e.g. `AT*DAE*E0002115`), or leave it empty and search near a location instead — optionally narrowed by minimum power and plug family — then pick one from the resulting list. The list also includes whole sites (marked with 📍 and their charge point count) alongside individual charge points — pick one of those instead to favorite the entire site. Add the integration again for another favorite.
 
-5. Optional: register the [bundled card](#adding-the-card-as-a-resource) as a resource and set up the [dashboard](#dashboard). The integration works fully without it — this only saves you building the cards yourself.
+5. Optional: register the [bundled card](https://github.com/prusuino/ha_austrian_charging_stations#adding-the-card-as-a-resource) as a resource and set up the [dashboard](https://github.com/prusuino/ha_austrian_charging_stations#dashboard). The integration works fully without it — this only saves you building the cards yourself.
 
 **Changing an entry later.** Open the entry's menu (⋮) under **Settings → Devices & Services** and choose **Reconfigure**: a radius overview takes a new location or radius, a favorite runs the station search again so you can pick another charge point or site. The entry keeps its id and your options; entities are kept where the selection stays and recreated where it changes.
 
@@ -338,7 +338,7 @@ The integration declares **Bronze** on the [Home Assistant integration quality s
 
 ## Data source & license
 
-This integration reads live data from the official ladestellen.at API (E-Control). Use of the API requires a personal key and acceptance of E-Control's terms — see [NOTICE.md](NOTICE.md) for details. Every entity sets Home Assistant's `attribution` attribute accordingly.
+This integration reads live data from the official ladestellen.at API (E-Control). Use of the API requires a personal key and acceptance of E-Control's terms — see [NOTICE.md](https://github.com/prusuino/ha_austrian_charging_stations/blob/main/NOTICE.md) for details. Every entity sets Home Assistant's `attribution` attribute accordingly.
 
 ## Disclaimer
 
@@ -346,7 +346,7 @@ This integration is provided **as-is, without any warranty**. Data is retrieved 
 
 ## License
 
-Source code: MIT — see [LICENSE](LICENSE). Charging station data: see [NOTICE.md](NOTICE.md) for the required attribution.
+Source code: MIT — see [LICENSE](https://github.com/prusuino/ha_austrian_charging_stations/blob/main/LICENSE). Charging station data: see [NOTICE.md](https://github.com/prusuino/ha_austrian_charging_stations/blob/main/NOTICE.md) for the required attribution.
 
 ## Related integrations
 
