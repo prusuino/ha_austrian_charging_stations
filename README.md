@@ -16,15 +16,20 @@ A Home Assistant custom integration that shows real-time availability of public 
 
 ## Highlights
 
-- **About 39,000 charge points with live status and prices**: from ladestellen.at, E-Control's national directory, to which operators have to report status and ad-hoc price by law; refreshed every 5 minutes.
-- **Three ways to use it**: a radius overview with map markers and an available count, a favorite station, or a favorite site with a sensor for every connector.
-- **Filters that apply at once**: minimum power, plug type, status and operator are entities — change them on the dashboard, no reconfiguring; plugs are normalized to eight families.
-- **Prices as numbers**: the ad-hoc price in ct/kWh as a sensor.
-- **A card for your charger**: the bundled `austrian-charging-stations-card` with a visual editor.
-- **Built for the automation editor**: triggers (favorite became available, favorite became occupied, available count crossed a threshold), conditions (favorite is available / occupied) and a blueprint that tells you when your favorite is free — no templates needed.
-- **A dashboard without building one**: the bundled strategy lays out map and stations by itself.
-- **Free personal API key**: registered once at ladestellen.at; should the key be rejected later, Home Assistant asks for a new one and everything else stays.
-- **Set up in a minute**: starts from your Home Assistant location; German, English, French and Italian; diagnostics download with key and coordinates redacted.
+- **Live status of about 39,000 charge points**: from ladestellen.at, the national directory operators have to report to by law
+- **Prices as numbers**: the ad-hoc price in cents per kWh as a sensor
+- **Radius overview**: map markers and an available count around any location
+- **Favorite charge point or site**: your regular charger, with sensors for every charge point of a site
+- **Live filters**: minimum power, plug family, status and operator as entities on the dashboard
+- **Bundled card**: status boxes per charge point, opening hours and renewable energy
+- **Triggers and conditions**: favorite became available or occupied, available count crossed a threshold, and a blueprint
+- **Dashboard strategy**: Map and Charging stations views without building a card
+
+![Favorite sites shown with the bundled card, status boxes per charge point, above the site's entities: per-plug-family availability, status, and opening hours](docs/card-example.png)
+
+[![Open in Marketplace](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=prusuino&repository=ha_austrian_charging_stations&category=integration)
+
+A free personal key from ladestellen.at is needed, see [API key](https://github.com/prusuino/ha_austrian_charging_stations#api-key). Data is refreshed every 5 minutes, setup starts from your Home Assistant location, and names are in German, English, French and Italian.
 
 ## Background
 
@@ -66,35 +71,6 @@ The per-plug-type sensors are enabled in the integration's **Configure** dialog 
 
 **Note:** the source API returns the ~100 nearest stations per query, so in very dense areas (city centers) a radius entry covers the 100 nearest sites regardless of the configured radius.
 
-#### Addressing the map markers
-
-The map markers are the one kind of entity without a fixed entity id: Home Assistant derives the object id from the entity's name, and that name is localized. The same site is `geo_location.ladestation_50kw_hauptbahnhof_linz` on a German instance and `geo_location.charging_station_50kw_hauptbahnhof_linz` on an English one (French `geo_location.borne_de_recharge_…`, Italian `geo_location.stazione_di_ricarica_…`). A card or template written against one language finds nothing on the other, so do not address markers by entity id — use their `source` attribute, which is always `ladestellen_at`:
-
-- **Map card** — `geo_location_sources` draws every marker of this integration (also the ones hidden from the auto-generated overview) and follows sites as they come and go, and it can put the live availability on the marker label:
-
-  ```yaml
-  type: map
-  geo_location_sources:
-    - source: ladestellen_at
-      label_mode: attribute
-      attribute: status
-  ```
-
-- **Templates** — filter the `geo_location` domain on the `source` attribute instead of naming entities:
-
-  ```jinja
-  {{ states.geo_location
-     | selectattr('attributes.source', 'eq', 'ladestellen_at')
-     | selectattr('attributes.count_available', 'gt', 0)
-     | map(attribute='name') | list }}
-  ```
-
-  This lists the sites in range with at least one free charger, in any language.
-
-### Plug families
-
-The registry reports connector types in two coexisting vocabularies (legacy keys and OCPI-style keys). The integration normalizes both into eight canonical plug families used everywhere — filters, sensors, and the card: **Type 2, CCS, CHAdeMO, Tesla, Type 1, Household, CEE / Industrial, Other**.
-
 ### Favorite charge point
 
 | Entity | Type | Description |
@@ -130,49 +106,38 @@ Favorites (charge point or site) intentionally have no `geo_location` map marker
 
 All favorite entities refresh live (every 5 minutes), independent of any radius overview you may also have configured.
 
-## Bundled Lovelace card
+## Addressing the map markers
 
-The integration ships its own Lovelace card, `austrian-charging-stations-card`, showing colored per-connector status boxes — green for available, red for occupied, gray for out of service, blue while the site is closed (outside its opening hours), yellow when the operator reports no usable status — each box with the charge point's plug family, charging power, and status. Clicking a box opens the charge point's more-info dialog.
+The map markers are the one kind of entity without a fixed entity id: Home Assistant derives the object id from the entity's name, and that name is localized. The same site is `geo_location.ladestation_50kw_hauptbahnhof_linz` on a German instance and `geo_location.charging_station_50kw_hauptbahnhof_linz` on an English one (French `geo_location.borne_de_recharge_…`, Italian `geo_location.stazione_di_ricarica_…`). A card or template written against one language finds nothing on the other, so do not address markers by entity id — use their `source` attribute, which is always `ladestellen_at`:
 
-The header shows the site name, its address, and the weekly opening hours with consecutive days collapsed ("Mon–Fri 08:00–20:00 · Sat 07:30–18:00", or "Open 24 h"). Up to two uniform badges stack vertically in the corner:
+- **Map card** — `geo_location_sources` draws every marker of this integration (also the ones hidden from the auto-generated overview) and follows sites as they come and go, and it can put the live availability on the marker label:
 
-- **Availability** — "3/8 available" (green while at least one charge point is free, red when all are taken), switching to "Closed" outside opening hours, "Closed today" on full-day closures, or "Out of service" when nothing at the site is in service.
-- **Renewable energy** (dark green leaf) — shown when the operator declares green power; for a whole site only when no charge point explicitly reports otherwise. The per-charge-point flag is also part of the overview sensor's `connectors` attribute (`renewable`).
+  ```yaml
+  type: map
+  geo_location_sources:
+    - source: ladestellen_at
+      label_mode: attribute
+      attribute: status
+  ```
 
-Each badge can be hidden individually via the visual editor (`hidden_badges` in YAML).
+- **Templates** — filter the `geo_location` domain on the `source` attribute instead of naming entities:
 
-It works for both favorite kinds: a whole site shows one box per charge point; a single favorite shows one box.
+  ```jinja
+  {{ states.geo_location
+     | selectattr('attributes.source', 'eq', 'ladestellen_at')
+     | selectattr('attributes.count_available', 'gt', 0)
+     | map(attribute='name') | list }}
+  ```
 
-![Favorite sites shown with the bundled card, status boxes per charge point, above the site's entities: per-plug-family availability, status, and opening hours](docs/card-example.png)
+  This lists the sites in range with at least one free charger, in any language.
 
-### Adding the card as a resource
+## Plug families
 
-The integration serves the card file, but registering it as a Lovelace resource is left to you — the resource list is part of your dashboard configuration, and an integration has no business writing into it. It is a one-time step:
-
-**Settings → Dashboards → ⋮ (top right) → Resources → + Add resource**
-
-| Field | Value |
-|---|---|
-| URL | `/ladestellen_at_files/austrian-charging-stations-card.js` |
-| Resource type | JavaScript module |
-
-Then reload the page (Ctrl/Cmd+Shift+R). The same file also contains the [dashboard strategy](https://github.com/prusuino/ha_austrian_charging_stations#dashboard), so this one resource covers both.
-
-Afterwards the card appears in the card picker as **Austrian Charging Stations Card**, with a visual editor for all options:
-
-```yaml
-type: custom:austrian-charging-stations-card
-entity: sensor.at_charging_station_favorite_location_<name>_<id>  # or a single favorite's status sensor
-title: My charging site  # optional
-plug_types:  # optional: show only these plug families (multi-select in the visual editor)
-  - CCS
-hidden_badges:  # optional: hide individual header badges (availability / renewable)
-  - availability
-```
-
-With a `plug_types` filter, boxes of other plug families are hidden and the availability badge counts only the visible charge points. The filter is purely visual — the favorite and its sensors keep covering the whole site.
+The registry reports connector types in two coexisting vocabularies (legacy keys and OCPI-style keys). The integration normalizes both into eight canonical plug families used everywhere — filters, sensors, and the card: **Type 2, CCS, CHAdeMO, Tesla, Type 1, Household, CEE / Industrial, Other**.
 
 ## Automations
+
+The integration brings a blueprint for the commonest case and its own triggers and conditions for the automation editor; the sensors work with the standard triggers as well.
 
 ### Blueprint: notify when a favorite station becomes available
 
@@ -218,9 +183,56 @@ conditions:
       entity_id: sensor.at_charging_station_favorite_garage_am_hof_7f3a
 ```
 
-## Language
+**Tell me when my favorite charge point gets cheaper** (numeric state trigger on its price sensor, in cents per kWh):
 
-Entity names, the device name, and the dropdown filter values adapt automatically to your Home Assistant language setting — German, English, French, and Italian are supported, with English as the fallback for any other language. Plug family and operator names from the source data are shown as-is.
+```yaml
+triggers:
+  - trigger: numeric_state
+    entity_id: sensor.at_charging_station_favorite_garage_am_hof_7f3a_price_ct_kwh
+    below: 45
+```
+
+## Bundled Lovelace card
+
+The integration ships its own Lovelace card, `austrian-charging-stations-card`, showing colored per-connector status boxes — green for available, red for occupied, gray for out of service, blue while the site is closed (outside its opening hours), yellow when the operator reports no usable status — each box with the charge point's plug family, charging power, and status. Clicking a box opens the charge point's more-info dialog.
+
+The header shows the site name, its address, and the weekly opening hours with consecutive days collapsed ("Mon–Fri 08:00–20:00 · Sat 07:30–18:00", or "Open 24 h"). Up to two uniform badges stack vertically in the corner:
+
+- **Availability** — "3/8 available" (green while at least one charge point is free, red when all are taken), switching to "Closed" outside opening hours, "Closed today" on full-day closures, or "Out of service" when nothing at the site is in service.
+- **Renewable energy** (dark green leaf) — shown when the operator declares green power; for a whole site only when no charge point explicitly reports otherwise. The per-charge-point flag is also part of the overview sensor's `connectors` attribute (`renewable`).
+
+Each badge can be hidden individually via the visual editor (`hidden_badges` in YAML).
+
+It works for both favorite kinds: a whole site shows one box per charge point; a single favorite shows one box.
+
+![Favorite sites shown with the bundled card, status boxes per charge point, above the site's entities: per-plug-family availability, status, and opening hours](docs/card-example.png)
+
+### Adding the card as a resource
+
+The integration serves the card file, but registering it as a Lovelace resource is left to you — the resource list is part of your dashboard configuration, and an integration has no business writing into it. It is a one-time step:
+
+**Settings → Dashboards → ⋮ (top right) → Resources → + Add resource**
+
+| Field | Value |
+|---|---|
+| URL | `/ladestellen_at_files/austrian-charging-stations-card.js` |
+| Resource type | JavaScript module |
+
+Then reload the page (Ctrl/Cmd+Shift+R). The same file also contains the [dashboard strategy](https://github.com/prusuino/ha_austrian_charging_stations#dashboard), so this one resource covers both.
+
+Afterwards the card appears in the card picker as **Austrian Charging Stations Card**, with a visual editor for all options:
+
+```yaml
+type: custom:austrian-charging-stations-card
+entity: sensor.at_charging_station_favorite_location_<name>_<id>  # or a single favorite's status sensor
+title: My charging site  # optional
+plug_types:  # optional: show only these plug families (multi-select in the visual editor)
+  - CCS
+hidden_badges:  # optional: hide individual header badges (availability / renewable)
+  - availability
+```
+
+With a `plug_types` filter, boxes of other plug families are hidden and the availability badge counts only the visible charge points. The filter is purely visual — the favorite and its sensors keep covering the whole site.
 
 ## Dashboard
 
@@ -287,6 +299,10 @@ That view is regenerated like the full dashboard is, so new config entries still
 
 > **Take control** (⋮ menu) turns a strategy dashboard into a static one you can edit card by card — but it is one-way: the dashboard stops following your config entries from then on. Prefer the two approaches above.
 
+## Language
+
+Entity names, the device name, and the dropdown filter values adapt automatically to your Home Assistant language setting — German, English, French, and Italian are supported, with English as the fallback for any other language. Plug family and operator names from the source data are shown as-is.
+
 ## Installation
 
 ### Home Assistant Marketplace (recommended)
@@ -322,6 +338,19 @@ The integration is listed in the Marketplace default catalog (formerly the HACS 
 1. **Settings → Devices & services → Austrian Charging Stations**, open the entry's menu (⋮) and choose **Delete**; repeat for every radius overview and favorite. The entities, their history, the map markers and the device go with the entry; the API key is stored only in the entry and vanishes with it.
 2. If you registered the bundled card as a dashboard resource, remove it under **Settings → Dashboards → Resources** and delete the dashboard built with it.
 3. Remove the integration itself in the **Marketplace** (or HACS), then restart Home Assistant. With a manual installation, delete `custom_components/ladestellen_at` instead. Your API key at ladestellen.at is not affected.
+
+## Troubleshooting
+
+- **The setup says the API key was rejected.** Check the key, and that it was registered for the domain `homeassistant.local`; a key registered for another domain does not work (see [API key](https://github.com/prusuino/ha_austrian_charging_stations#api-key)).
+- **Home Assistant asks me to re-authenticate.** ladestellen.at rejects the stored key: revoked, expired or registered again for another domain. Enter the new key in the notification; everything else of the entry stays (see [API key](https://github.com/prusuino/ha_austrian_charging_stations#api-key)).
+- **A large radius does not show every station.** The source returns the about 100 nearest stations per query, so in dense areas a radius overview covers those (see [Radius overview](https://github.com/prusuino/ha_austrian_charging_stations#radius-overview)).
+- **The card is not in the card picker, or the strategy is not offered under + Add dashboard.** The card file is not registered as a dashboard resource, or the page was not reloaded since. See [Adding the card as a resource](https://github.com/prusuino/ha_austrian_charging_stations#adding-the-card-as-a-resource).
+- **A card or template that names a `geo_location.…` entity finds nothing.** The entity ids of the map markers follow the language of the instance. Address the markers by their `source` attribute instead (see [Addressing the map markers](https://github.com/prusuino/ha_austrian_charging_stations#addressing-the-map-markers)).
+- **The sensor for one plug type is missing.** The sensors per plug type of a radius overview are chosen in the entry's **Configure** dialog (see [Radius overview](https://github.com/prusuino/ha_austrian_charging_stations#radius-overview)).
+- **The integration's triggers or conditions are not in the automation editor.** The triggers need Home Assistant 2026.10 or newer, the conditions 2026.11 or newer (see [Triggers and conditions](https://github.com/prusuino/ha_austrian_charging_stations#triggers-and-conditions-in-the-automation-editor)).
+- **Everything is "unavailable".** The data source cannot be reached; the sensors and map markers do not show stale data. They recover on their own, and after three failed refreshes in a row a notice appears under **Settings → Repairs** (see [Notes](https://github.com/prusuino/ha_austrian_charging_stations#notes)).
+- **One favorite stays "unavailable" and a repair notice says it is no longer listed.** The charge point or site was removed or renumbered at the source. Pick another one with **Reconfigure** in the entry's menu (see [Setup](https://github.com/prusuino/ha_austrian_charging_stations#setup)), or delete the entry.
+- **Something else.** Switch on debug logging on the integration's page (**Enable debug logging**), reproduce the problem, switch it off again and attach the log and the entry's **Download diagnostics** file (key and coordinates are redacted, see [Notes](https://github.com/prusuino/ha_austrian_charging_stations#notes)) to an [issue](https://github.com/prusuino/ha_austrian_charging_stations/issues).
 
 ## Quality scale
 
