@@ -90,7 +90,7 @@ The [dashboard strategy](https://github.com/prusuino/ha_austrian_charging_statio
 
 | Entity | Type | Description |
 |---|---|---|
-| `sensor.at_charging_station_favorite_location_<name>_<id>` | Sensor | State = number of currently available charge points at the site. Attributes: total charge point count, `available_by_plug_type`, derived site status, address, and a `connectors` list with each charge point's own status, raw registry status, power (kW), plug type, and price. |
+| `sensor.at_charging_station_favorite_location_<name>_<id>` | Sensor | State = number of currently available charge points at the site. Attributes: total charge point count, `count_unknown` (charge points without a reported status), `available_by_plug_type`, derived site status, address, and a `connectors` list with each charge point's EvseID, number (`number`, the `<n>` of its sensors), own status, raw registry status, power (kW), plug type, and price. |
 | `sensor.at_charging_station_favorite_location_<name>_<id>_available_<plug>` | Sensor | One per plug type present at the site (e.g. `..._available_ccs`): number of currently available charge points offering that plug type. Created automatically. |
 | `sensor.at_charging_station_favorite_location_<name>_<id>_status` | Sensor | Derived overall site status: available / occupied / **closed** (outside opening hours) / out of service. Localized state; raw `site_status` attribute for automations. |
 | `sensor.at_charging_station_favorite_location_<name>_<id>_connector_<n>_status` | Sensor | Current status of charge point `<n>` at the site. |
@@ -100,7 +100,7 @@ The [dashboard strategy](https://github.com/prusuino/ha_austrian_charging_statio
 | `sensor.at_charging_station_favorite_location_<name>_<id>_connector_<n>_operator` | Sensor | Operator of charge point `<n>`. |
 | `sensor.at_charging_station_favorite_location_<name>_<id>_connector_<n>_station_id` | Sensor | The charge point's own EvseID (diagnostic). |
 
-`<name>` and `<id>` are as for a favorite charge point above (`sensor.at_charging_station_favorite_location_hauptbahnhof_linz_k7qa_connector_1_status`). One set of these six per charge point is created automatically. The [dashboard strategy](https://github.com/prusuino/ha_austrian_charging_stations#dashboard) below renders the site's summary and per-charge-point state without you building a card by hand.
+`<name>` and `<id>` are as for a favorite charge point above (`sensor.at_charging_station_favorite_location_hauptbahnhof_linz_k7qa_connector_1_status`). One set of these six per charge point is created automatically. A charge point keeps its number; one that joins the site later gets the next free number. The [dashboard strategy](https://github.com/prusuino/ha_austrian_charging_stations#dashboard) below renders the site's summary and per-charge-point state without you building a card by hand.
 
 Favorites (charge point or site) intentionally have no `geo_location` map marker — the radius overview already covers map display, so a favorite is tracked purely via its sensors, keeping the map free of clutter.
 
@@ -363,7 +363,7 @@ The integration declares **Bronze** on the [Home Assistant integration quality s
 - Data quality/freshness varies by charging network operator — some feeds update within minutes, others less frequently. This reflects the operators' own reporting, not a limitation of this integration.
 - This integration is unofficial and not affiliated with, endorsed by, or supported by E-Control or ladestellen.at. It only reads the directory's published data via the official public API.
 - If the source API is unreachable, the sensors and map markers become unavailable instead of showing stale data.
-- **Download diagnostics** (entry menu under **Settings → Devices & services**) gives the entry's configuration, what the integration last fetched and the current state of its entities, with coordinates, distances, credentials and the entry's title and unique id redacted. Entity ids and names stay readable and can contain a place or stop name, so look through the file before attaching it to a public issue.
+- **Download diagnostics** (entry menu under **Settings → Devices & services**) gives the entry's configuration, what the integration last fetched and the current state of its entities, with coordinates, distances, station names and addresses, credentials and the entry's title and unique id redacted. Entity ids and entity names stay readable and can contain a place or stop name, so look through the file before attaching it to a public issue.
 
 ## Data source & license
 

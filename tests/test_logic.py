@@ -54,6 +54,20 @@ def test_opening_hour_ranges_expand_per_weekday():
     assert {e["on"] for e in wrapped} == {"Friday", "Saturday", "Sunday", "Monday"}
 
 
+def test_opening_hours_over_midnight():
+    # The hours after midnight belong to the evening before.
+    _open, friday_night = _convert_opening_hours([{"fromWeekday": "FRIDAY", "fromTime": "22:00", "toWeekday": "FRIDAY", "toTime": "06:00"}])
+    assert is_open_now(friday_night, datetime(2026, 11, 13, 3, 0, tzinfo=ZURICH)) is False  # Friday, 03:00
+    assert is_open_now(friday_night, datetime(2026, 11, 13, 22, 0, tzinfo=ZURICH)) is True
+    assert is_open_now(friday_night, datetime(2026, 11, 14, 3, 0, tzinfo=ZURICH)) is True  # Saturday, 03:00
+    assert is_open_now(friday_night, datetime(2026, 11, 14, 6, 0, tzinfo=ZURICH)) is False
+    # "00:00" as an end is the midnight after, like "24:00".
+    for end in ("00:00", "24:00"):
+        monday = [{"on": "Monday", "Period": [{"begin": "00:00", "end": end}]}]
+        assert is_open_now(monday, datetime(2026, 11, 9, 23, 59, tzinfo=ZURICH)) is True
+        assert is_open_now(monday, datetime(2026, 11, 10, 0, 0, tzinfo=ZURICH)) is False
+
+
 def test_parse_point_flattens_station_and_point():
     point = {"evseId": "AT*DAE*E0001", "status": "CHARGING", "connectorType": [{"key": "CCCS2"}, {"key": "STYPE2"}], "capacityKw": 150,
              "authenticationMode": ["APP"], "priceCentKwh": 49}
@@ -86,6 +100,9 @@ def test_group_by_location_and_status():
     assert set(sites) == {"AT/DAE/S77", "AT/DAE/S78"}
     main = sites["AT/DAE/S77"]
     assert main["count_total"] == 2 and main["count_available"] == 1 and main["is_synthetic"] is False
+    assert (main["count_unknown"], sites["AT/DAE/S78"]["count_unknown"]) == (1, 0)  # "OCCUPIED" is no status of the registry
+    silent = _parse_point(STATION, {"evseId": "AT*DAE*E0003", "status": None})
+    assert group_by_location({"x": silent})["AT/DAE/S77"]["count_unknown"] == 1
     assert main["station_name"] == "Parkplatz Hauptplatz"
     assert site_status({**main, "open_24h": True}) == "available"
     assert site_status({**sites["AT/DAE/S78"], "open_24h": True}) == "out_of_service"

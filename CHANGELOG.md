@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.8.0 — 2026-12-22
+
+- **Fixed: sites whose charge points report no status were shown as "0/14 available" on the map**, which reads as fully occupied. They now say "Unknown", and the sensors count such charge points in the new attributes `count_unknown` and `unknown_after_filter`.
+- **Fixed: opening hours past midnight.** Such a site was shown as open or closed on the wrong night, and hours ending at 00:00 counted as closed.
+- **Fixed: two charge points of a site could have the same number** when a site grew. Every charge point now keeps a number of its own; entity ids do not change.
+- **Fixed: a favorite removed from the registry was reported as "service unreachable".** The notice now says that it is no longer listed.
+- Fixed: a disabled sensor caused an error in the log when its charge point disappeared, and stayed behind when its plug type was deselected.
+- The diagnostics download no longer contains addresses and station names.
+
 ## 1.7.8 — 2026-12-15
 
 - **README rewritten.** Short highlights at the top, the features as chapters of their own before the installation, then automations and troubleshooting. All links are full links, so they also work where the README is shown outside GitHub.

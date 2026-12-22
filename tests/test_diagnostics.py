@@ -1,5 +1,6 @@
-"""Diagnostics carry no distances: a handful of distances to public points
-is enough to work out the place they were measured from."""
+"""Diagnostics carry no distances and no addresses: a handful of distances
+to public points, or the streets of the stations around a place, is enough
+to work out that place."""
 from __future__ import annotations
 
 from homeassistant.core import State
@@ -8,15 +9,21 @@ from custom_components.ladestellen_at.diagnostics import REDACTED, _compact, _en
 
 
 def test_distances_are_redacted_in_data_and_attributes() -> None:
-    data = {"name": "A", "distance_km": 1.2, "nearest_distance_m": 80, "items": [{"distance": 5, "free": 3}], "latitude": 47.0}
+    data = {"label": "A", "distance_km": 1.2, "nearest_distance_m": 80, "items": [{"distance": 5, "free": 3}], "latitude": 47.0}
     assert _compact(data) == {
-        "name": "A",
+        "label": "A",
         "distance_km": REDACTED,
         "nearest_distance_m": REDACTED,
         "items": [{"distance": REDACTED, "free": 3}],
         "latitude": REDACTED,
     }
     assert _compact({"distance_km": None}) == {"distance_km": None}
+
+
+def test_addresses_and_names_of_stations_are_redacted() -> None:
+    station = {"station_name": "Parkplatz Hauptplatz", "street": "Hauptplatz 1", "city": "Graz", "postal_code": "8010",
+               "status": "Available"}
+    assert _compact({"S": station}) == {"S": {**dict.fromkeys(station, REDACTED), "status": "Available"}}
 
 
 def test_distance_states_are_redacted() -> None:

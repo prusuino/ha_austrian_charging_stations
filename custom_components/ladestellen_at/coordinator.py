@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import logging
 import math
+import re
 from collections.abc import Mapping
 from datetime import datetime, timedelta
 from typing import Any
@@ -24,6 +25,7 @@ import aiohttp
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryAuthFailed
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
@@ -249,10 +251,16 @@ async def _fetch_station_with_points(
     hass: HomeAssistant, api_key: str, country: str, operator: str, station_id: str
 ) -> dict[str, dict]:
     """Fetch one station's metadata plus all of its charge points (with live
-    status) and return them flattened, keyed by evse_id."""
+    status) and return them flattened, keyed by evse_id. Empty when the
+    registry does not know the station (any more)."""
     base = f"/countries/{country}/operators/{operator}/stations/{station_id}"
-    station = await _api_get(hass, api_key, base)
-    points = await _api_get(hass, api_key, f"{base}/points")
+    try:
+        station = await _api_get(hass, api_key, base)
+        points = await _api_get(hass, api_key, f"{base}/points")
+    except aiohttp.ClientResponseError as err:
+        if err.status != 404:
+            raise
+        return {}
     station.setdefault("countryId", country)
     station.setdefault("operatorId", operator)
     station.setdefault("stationId", station_id)
@@ -359,6 +367,9 @@ def group_by_location(stations: dict[str, dict]) -> dict[str, dict]:
         g["opening_times"] = first.get("opening_times") or []
         g["count_total"] = len(connectors)
         g["count_available"] = sum(1 for c in connectors.values() if c.get("status") == "Available")
+        # Charge points without a reported status: not free, but not known
+        # to be occupied either.
+        g["count_unknown"] = sum(1 for c in connectors.values() if (c.get("status") or "Unknown") == "Unknown")
         g["is_synthetic"] = False
     return groups
 
@@ -382,16 +393,18 @@ def is_open_now(opening_times: list | None, now: datetime | None = None) -> bool
     Europe/Vienna regardless of the HA instance's timezone. Returns None
     when no schedule data is present — callers must treat that as
     "unknown", not "closed". A weekday absent from a non-empty schedule
-    counts as closed on that day. An end of 24:00 means "until midnight".
+    counts as closed on that day, except for the hours after midnight of a
+    period that began the evening before. An end of 24:00 or 00:00 means
+    "until midnight".
     """
     if not opening_times:
         return None
     try:
         now = now or datetime.now(ZoneInfo("Europe/Vienna"))
-        weekday = now.strftime("%A")
+        today, yesterday = API_WEEKDAYS[now.weekday()], API_WEEKDAYS[now.weekday() - 1]
         minutes = now.hour * 60 + now.minute
         for entry in opening_times:
-            if not isinstance(entry, dict) or entry.get("on") != weekday:
+            if not isinstance(entry, dict) or entry.get("on") not in (today, yesterday):
                 continue
             for period in _as_list(entry.get("Period")):
                 if not isinstance(period, dict):
@@ -400,11 +413,15 @@ def is_open_now(opening_times: list | None, now: datetime | None = None) -> bool
                 end = _parse_hhmm(period.get("end"))
                 if begin is None or end is None:
                     continue
-                if begin <= end:
-                    if begin <= minutes < end:
+                if end == 0:
+                    end = 24 * 60  # "00:00" as an end is the midnight after, not the one before
+                # An overnight period (e.g. 22:00-06:00) belongs to the day it
+                # begins on: its hours after midnight are the next day's.
+                overnight = begin > end
+                if entry["on"] == today:
+                    if begin <= minutes and (overnight or minutes < end):
                         return True
-                # Overnight period (e.g. 22:00-06:00) wraps past midnight
-                elif minutes >= begin or minutes < end:
+                elif overnight and minutes < end:
                     return True
         return False
     except Exception:  # noqa: BLE001 - malformed schedule data must never break a refresh
@@ -585,6 +602,7 @@ class LadestellenAtCoordinator(DataUpdateCoordinator[dict]):
             "count_available_filtered": sum(
                 1 for s in filtered.values() if s["status"] == "Available"
             ),
+            "count_unknown_filtered": sum(1 for s in filtered.values() if s["status"] == "Unknown"),
         }
 
 
@@ -622,6 +640,10 @@ class FavoriteStationCoordinator(DataUpdateCoordinator[dict]):
         return station
 
 
+# The number of a charge point in the entity id of its status sensor.
+_CONNECTOR_NUMBER = re.compile(r"_connector_(\d+)_status$")
+
+
 class FavoriteLocationCoordinator(DataUpdateCoordinator[dict]):
     """Fetches every charge point at a single pinned site (station) by its
     country/operator/station path — independent of any search radius."""
@@ -636,6 +658,7 @@ class FavoriteLocationCoordinator(DataUpdateCoordinator[dict]):
         )
         self._entry = entry
         self.issues = IssueReporter(hass, entry.entry_id)
+        self._numbers: dict[str, int] = {}
 
     async def _async_update_data(self) -> dict:
         location_id = self._entry.data[CONF_STATION_LOCATION_ID]
@@ -655,3 +678,39 @@ class FavoriteLocationCoordinator(DataUpdateCoordinator[dict]):
         self.issues.clear("favorite_missing")
         groups = group_by_location(connectors)
         return groups.get(location_id) or max(groups.values(), key=lambda g: len(g["connectors"]))
+
+    def _registered_status_sensors(self) -> dict[str, str]:
+        """EvseID -> entity id of the status sensors of this site's charge
+        points ("<entry>_<EvseID>_status"), those included that are not in
+        the data at the moment."""
+        prefix, suffix = f"{self._entry.entry_id}_", "_status"
+        sensors = {}
+        for entity in er.async_entries_for_config_entry(er.async_get(self.hass), self._entry.entry_id):
+            unique_id = entity.unique_id
+            if entity.domain == "sensor" and unique_id.startswith(prefix) and unique_id.endswith(suffix):
+                evse_id = unique_id[len(prefix):-len(suffix)]
+                if evse_id and evse_id != "site":
+                    sensors[evse_id] = entity.entity_id
+        return sensors
+
+    def connector_numbers(self, connectors: dict[str, dict]) -> dict[str, int]:
+        """The number of each charge point ("Charge Point n"), given once and
+        never to another one. A charge point keeps the number in the entity id
+        its status sensor is registered under. The others are numbered by
+        sorted EvseID; where that number is taken, because the site has grown
+        since, the charge point gets the next one after the highest."""
+        if not connectors.keys() <= self._numbers.keys():
+            registered = self._registered_status_sensors()
+            for evse_id, entity_id in sorted(registered.items()):
+                match = _CONNECTOR_NUMBER.search(entity_id)
+                if match and evse_id not in self._numbers and int(match[1]) not in self._numbers.values():
+                    self._numbers[evse_id] = int(match[1])
+            # Registered under an entity id without a number of its own
+            # (renamed, or numbered twice by an earlier version) first, so
+            # that a new charge point does not take their place.
+            for ordered in (sorted(registered), sorted(connectors)):
+                for position, evse_id in enumerate(ordered, 1):
+                    if evse_id not in self._numbers:
+                        taken = self._numbers.values()
+                        self._numbers[evse_id] = position if position not in taken else max(taken) + 1
+        return self._numbers

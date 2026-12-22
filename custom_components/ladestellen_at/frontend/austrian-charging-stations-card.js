@@ -111,6 +111,15 @@ const KNOWN_PLUG_TYPES = [
   "Other",
 ];
 
+/* The charge points of a site with the number of their sensors ("Charge
+ * Point n"), in that order. A charge point that joined later has a number
+ * after the others, whatever its place in the list. */
+function numbered(connectors) {
+  return connectors
+    .map((c, i) => ({ c, num: Number(c.number) || i + 1 }))
+    .sort((a, b) => a.num - b.num);
+}
+
 class AustrianChargingStationsCardEditor extends HTMLElement {
   setConfig(config) {
     this._config = config;
@@ -314,7 +323,7 @@ class AustrianChargingStationsCard extends HTMLElement {
     let badge = "";
     let badgeClass = "";
     if (isSite) {
-      let shown = attrs.connectors.map((c, i) => ({ c, num: i + 1 }));
+      let shown = numbered(attrs.connectors);
       if (visiblePlugs) {
         const filtered = shown.filter(({ c }) => plugMatch(c.plug_types));
         if (filtered.length) shown = filtered;

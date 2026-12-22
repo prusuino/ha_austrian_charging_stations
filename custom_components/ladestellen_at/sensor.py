@@ -112,12 +112,12 @@ async def async_setup_entry(
 
             new_evse_ids = [evse_id for evse_id in connectors if evse_id not in known_connectors]
             if new_evse_ids:
-                # Index by sorted EvseID so numbering stays stable across
-                # restarts (assigned once per connector, never reused).
-                ordered = sorted(connectors)
+                # Assigned once per connector, never reused (see
+                # FavoriteLocationCoordinator.connector_numbers).
+                numbers = location_coordinator.connector_numbers(connectors)
                 new_entities = []
                 for evse_id in new_evse_ids:
-                    index = ordered.index(evse_id) + 1
+                    index = numbers[evse_id]
                     entities = [
                         FavoriteLocationConnectorStatusSensor(
                             hass, location_coordinator, entry, evse_id, index, site_slug
@@ -147,6 +147,8 @@ async def async_setup_entry(
                 # geo_location.py): a connector the source drops usually
                 # reappears, and then gets its entity id and history back.
                 for entity in known_connectors.pop(evse_id):
+                    if entity.hass is None:
+                        continue  # disabled in the registry: never added, nothing to remove
                     hass.async_create_task(entity.async_remove(force_remove=True))
 
             # One available-count sensor per plug type present at the site
@@ -165,7 +167,9 @@ async def async_setup_entry(
                 async_add_entities(plug_entities)
             for plug_type in [p for p in known_plug_sensors if p not in plug_types]:
                 # Data-driven like the connectors above: registry row kept.
-                hass.async_create_task(known_plug_sensors.pop(plug_type).async_remove(force_remove=True))
+                sensor = known_plug_sensors.pop(plug_type)
+                if sensor.hass is not None:  # None: disabled in the registry, as above
+                    hass.async_create_task(sensor.async_remove(force_remove=True))
 
         entry.async_on_unload(location_coordinator.async_add_listener(_sync_connector_entities))
         _sync_connector_entities()
@@ -199,7 +203,8 @@ async def async_setup_entry(
             entity_id = sensor.entity_id
 
             async def _remove(sensor=sensor, entity_id=entity_id) -> None:
-                await sensor.async_remove(force_remove=True)
+                if sensor.hass is not None:  # None: disabled in the registry, never added
+                    await sensor.async_remove(force_remove=True)
                 # Drop the registry row too — unlike a map marker whose site
                 # left the radius (geo_location.py keeps that row because
                 # the site may come back), this sensor is gone because the
@@ -251,6 +256,9 @@ class ChargingStationsFreeSensor(CoordinatorEntity[LadestellenAtCoordinator], Se
             "radius_km": self._entry.data.get(CONF_RADIUS_KM),
             "total_in_radius": data.get("count_total", 0),
             "total_after_filter": data.get("count_filtered", 0),
+            # Charge points without a reported status: not counted as free,
+            # but not known to be occupied either.
+            "unknown_after_filter": data.get("count_unknown_filtered", 0),
             "filter_min_power_kw": options.get(CONF_MIN_POWER_KW, DEFAULT_MIN_POWER_KW),
             "filter_plug_type": options.get(CONF_PLUG_TYPE, FILTER_ALL),
             "filter_status": options.get(CONF_STATUS, FILTER_ALL),
@@ -537,9 +545,12 @@ class FavoriteLocationSensor(CoordinatorEntity[FavoriteLocationCoordinator], Sen
         location = self.coordinator.data or {}
         if not location:
             return {}
+        numbers = self.coordinator.connector_numbers(location.get("connectors", {}))
         connectors = [
             {
                 "evse_id": evse_id,
+                # The n of "Charge Point n": the number on the card's tile.
+                "number": numbers[evse_id],
                 "status": localized_status(c.get("status"), self._hass_ref),
                 # Raw API value alongside the localized display text — the
                 # bundled Lovelace card keys its colors off this, independent
@@ -551,11 +562,10 @@ class FavoriteLocationSensor(CoordinatorEntity[FavoriteLocationCoordinator], Sen
                 "price_cent_kwh": c.get("price_cent_kwh"),
                 "renewable": c.get("green_energy"),
             }
-            # Sorted by EvseID so the card's tile order/numbering matches the
-            # per-connector sensors ("Charge Point n"), which are numbered by
-            # sorted EvseID — the raw dict keeps API response order, which
-            # made tile #1 describe a different connector than "Charge Point
-            # 1" below it (user report, 2026-07-19).
+            # Sorted by EvseID, the order the charge points of a new site are
+            # numbered in — the raw dict keeps API response order, which made
+            # tile #1 describe a different connector than "Charge Point 1"
+            # below it (user report, 2026-07-19).
             for evse_id, c in sorted(location.get("connectors", {}).items())
         ]
         status = site_status(location)
@@ -568,6 +578,9 @@ class FavoriteLocationSensor(CoordinatorEntity[FavoriteLocationCoordinator], Sen
         }
         return {
             "count_total": location.get("count_total", 0),
+            # Charge points without a reported status: not free, but not
+            # known to be occupied either.
+            "count_unknown": location.get("count_unknown", 0),
             "available_by_plug_type": available_by_plug_type,
             # Derived overall site status — "closed" distinguishes a non-24h
             # site outside opening hours from a genuinely broken 24h site.
