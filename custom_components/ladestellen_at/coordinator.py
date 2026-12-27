@@ -83,6 +83,17 @@ def is_auth_error(err: Exception) -> bool:
     return isinstance(err, aiohttp.ClientResponseError) and err.status in (401, 403)
 
 
+def describe_error(err: BaseException) -> str:
+    """What went wrong with a request, in a few words. Not str(err): aiohttp
+    writes the address of the request into some of its messages, and that
+    holds the place of the radius overview, which has no business in a log."""
+    if isinstance(err, aiohttp.ClientResponseError):
+        return f"HTTP {err.status} {err.message or ''}".rstrip()
+    if isinstance(err, TimeoutError):
+        return "timeout"
+    return str(err) or type(err).__name__
+
+
 def _failed(key: str, message: str, **placeholders: str) -> UpdateFailed:
     """A failed refresh: the plain message for the log, the key for the translated one."""
     return UpdateFailed(message, translation_domain=DOMAIN, translation_key=key, translation_placeholders=placeholders)
@@ -102,7 +113,8 @@ def _refresh_error(err: Exception) -> Exception:
         return ConfigEntryAuthFailed(
             "ladestellen.at rejected the API key", translation_domain=DOMAIN, translation_key="auth_failed"
         )
-    return _failed("unreachable", f"ladestellen.at unreachable: {err}", error=str(err))
+    reason = describe_error(err)
+    return _failed("unreachable", f"ladestellen.at unreachable: {reason}", error=reason)
 
 
 def _as_list(value: Any) -> list[Any]:

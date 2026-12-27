@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Fixed: a failed request wrote the coordinates of a radius overview into the log**, and into the message at the entry. aiohttp puts the whole address of a request into some of its messages; now only what went wrong is said. If you have posted a log of an earlier version, look for `latitude=` in it. The API key was never part of it.
+
 ## 1.9.0 — 2026-12-27
 
 - **Quality scale: Platinum** (before: Bronze). Entity names, icons and the messages of a failed update come from Home Assistant's translation files in German, English, French and Italian, the tests cover more than 95 % of the code, and the whole code is typed and checked by mypy in strict mode.
