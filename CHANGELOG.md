@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.9.0 — 2026-12-27
 
 - **Quality scale: Platinum** (before: Bronze). Entity names, icons and the messages of a failed update come from Home Assistant's translation files in German, English, French and Italian, the tests cover more than 95 % of the code, and the whole code is typed and checked by mypy in strict mode.
 - **What you notice: next to nothing on an existing installation.** Entity ids, values, attributes and history are unchanged, and the names read as before. On a Home Assistant older than 2026.10 the device name is now put in front of the name of the sensors, the number and the selects. If you gave an entity a name of your own, Home Assistant 2026.11 and newer may show the device name in front of it.
