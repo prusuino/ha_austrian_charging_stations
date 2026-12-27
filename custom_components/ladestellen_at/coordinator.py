@@ -22,6 +22,7 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 import aiohttp
+from aiohttp import ClientTimeout
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryAuthFailed
@@ -63,12 +64,12 @@ from .const import (
 _LOGGER = logging.getLogger(__name__)
 
 
-async def _api_get(hass: HomeAssistant, api_key: str, path: str, params: dict | None = None):
+async def _api_get(hass: HomeAssistant, api_key: str, path: str, params: dict[str, Any] | None = None) -> Any:
     """Perform one authenticated API request and return the parsed JSON."""
     session = async_get_clientsession(hass)
     headers = {"apiKey": api_key, "Referer": API_REFERER}
     async with session.get(
-        f"{API_BASE}{path}", params=params, headers=headers, timeout=FETCH_TIMEOUT_SECONDS
+        f"{API_BASE}{path}", params=params, headers=headers, timeout=ClientTimeout(total=FETCH_TIMEOUT_SECONDS)
     ) as resp:
         resp.raise_for_status()
         return await resp.json(content_type=None)
@@ -82,6 +83,11 @@ def is_auth_error(err: Exception) -> bool:
     return isinstance(err, aiohttp.ClientResponseError) and err.status in (401, 403)
 
 
+def _failed(key: str, message: str, **placeholders: str) -> UpdateFailed:
+    """A failed refresh: the plain message for the log, the key for the translated one."""
+    return UpdateFailed(message, translation_domain=DOMAIN, translation_key=key, translation_placeholders=placeholders)
+
+
 def _refresh_error(err: Exception) -> Exception:
     """The exception a coordinator raises for one failed refresh.
 
@@ -93,17 +99,19 @@ def _refresh_error(err: Exception) -> Exception:
     distinction a revoked key was indistinguishable from an outage and never
     prompted for a replacement."""
     if is_auth_error(err):
-        return ConfigEntryAuthFailed("ladestellen.at rejected the API key")
-    return UpdateFailed(f"ladestellen.at unreachable: {err}")
+        return ConfigEntryAuthFailed(
+            "ladestellen.at rejected the API key", translation_domain=DOMAIN, translation_key="auth_failed"
+        )
+    return _failed("unreachable", f"ladestellen.at unreachable: {err}", error=str(err))
 
 
-def _as_list(value) -> list:
+def _as_list(value: Any) -> list[Any]:
     if value is None:
         return []
     return value if isinstance(value, list) else [value]
 
 
-def plug_family(connector_key) -> str:
+def plug_family(connector_key: Any) -> str:
     """Normalize one raw connector-type key into its canonical plug family.
 
     Handles both value shapes the API uses: the proximity search returns
@@ -125,7 +133,7 @@ WEEKDAYS = ["MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY", 
 API_WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
 
 
-def _convert_opening_hours(opening_hours: list | None) -> tuple[bool, list]:
+def _convert_opening_hours(opening_hours: list[Any] | None) -> tuple[bool, list[Any]]:
     """Convert the API's openingHours ranges into the internal per-weekday
     schedule shape, plus a derived open-24h flag.
 
@@ -140,7 +148,7 @@ def _convert_opening_hours(opening_hours: list | None) -> tuple[bool, list]:
     entries = [e for e in _as_list(opening_hours) if isinstance(e, dict)]
     if not entries:
         return False, []
-    per_day: dict[int, list[dict]] = {}
+    per_day: dict[int, list[dict[str, str]]] = {}
     open_24h = False
     for entry in entries:
         try:
@@ -164,7 +172,7 @@ def _location_id(country: str | None, operator: str | None, station_id: str | No
     return f"{country or 'AT'}/{operator or ''}/{station_id or ''}"
 
 
-def _parse_point(station: dict, point: dict) -> dict | None:
+def _parse_point(station: dict[str, Any], point: dict[str, Any]) -> dict[str, Any] | None:
     """Flatten one charge point plus its station's metadata into the internal
     station-dict shape all downstream code consumes."""
     evse_id = point.get("evseId")
@@ -221,7 +229,7 @@ def _parse_point(station: dict, point: dict) -> dict | None:
 
 async def async_fetch_stations(
     hass: HomeAssistant, api_key: str, lat: float, lon: float, radius_km: float
-) -> dict[str, dict]:
+) -> dict[str, dict[str, Any]]:
     """Fetch the nearest stations around a location via the proximity search
     (the only search variant that includes live per-point status), flatten
     their charge points, and cut client-side at the configured radius.
@@ -229,7 +237,7 @@ async def async_fetch_stations(
     The endpoint returns the ~100 nearest stations, so very dense areas are
     capped at the 100 nearest sites regardless of the radius."""
     data = await _api_get(hass, api_key, "/search", {"latitude": lat, "longitude": lon})
-    stations: dict[str, dict] = {}
+    stations: dict[str, dict[str, Any]] = {}
     for station in _as_list(data):
         if (station.get("stationStatus") or "ACTIVE") != "ACTIVE":
             continue
@@ -249,7 +257,7 @@ async def async_fetch_stations(
 
 async def _fetch_station_with_points(
     hass: HomeAssistant, api_key: str, country: str, operator: str, station_id: str
-) -> dict[str, dict]:
+) -> dict[str, dict[str, Any]]:
     """Fetch one station's metadata plus all of its charge points (with live
     status) and return them flattened, keyed by evse_id. Empty when the
     registry does not know the station (any more)."""
@@ -264,7 +272,7 @@ async def _fetch_station_with_points(
     station.setdefault("countryId", country)
     station.setdefault("operatorId", operator)
     station.setdefault("stationId", station_id)
-    connectors: dict[str, dict] = {}
+    connectors: dict[str, dict[str, Any]] = {}
     for point in _as_list(points):
         parsed = _parse_point(station, point)
         if parsed is not None:
@@ -272,7 +280,7 @@ async def _fetch_station_with_points(
     return connectors
 
 
-async def async_find_station_by_evse_id(hass: HomeAssistant, api_key: str, evse_id: str) -> dict | None:
+async def async_find_station_by_evse_id(hass: HomeAssistant, api_key: str, evse_id: str) -> dict[str, Any] | None:
     """Resolve an EvseID to its station via the registry search. Returns the
     raw station JSON (with country/operator/station ids and all points, but
     WITHOUT live status) or None if nothing matches."""
@@ -281,7 +289,7 @@ async def async_find_station_by_evse_id(hass: HomeAssistant, api_key: str, evse_
     return stations[0] if stations else None
 
 
-async def async_fetch_station_by_id(hass: HomeAssistant, api_key: str, evse_id: str) -> dict | None:
+async def async_fetch_station_by_id(hass: HomeAssistant, api_key: str, evse_id: str) -> dict[str, Any] | None:
     """Fetch a single charge point's current data (incl. live status) by its
     EvseID. Used both to validate a favorite during setup and to refresh it
     afterwards. Returns None if no charge point matches."""
@@ -291,11 +299,13 @@ async def async_fetch_station_by_id(hass: HomeAssistant, api_key: str, evse_id: 
     country = station.get("evseCountryId") or "AT"
     operator = station.get("evseOperatorId")
     station_id = station.get("evseStationId")
+    if not operator or not station_id:
+        return None
     connectors = await _fetch_station_with_points(hass, api_key, country, operator, station_id)
     return connectors.get(evse_id)
 
 
-async def async_fetch_station_location(hass: HomeAssistant, api_key: str, location_id: str) -> dict[str, dict]:
+async def async_fetch_station_location(hass: HomeAssistant, api_key: str, location_id: str) -> dict[str, dict[str, Any]]:
     """Fetch every charge point at one station (site). location_id is the
     'country/operator/stationId' path triple stored in the config entry."""
     try:
@@ -322,7 +332,7 @@ async def async_validate_api_key(hass: HomeAssistant, api_key: str, entry_data: 
         )
 
 
-async def async_resolve_site(hass: HomeAssistant, api_key: str, station: dict) -> dict | None:
+async def async_resolve_site(hass: HomeAssistant, api_key: str, station: dict[str, Any]) -> dict[str, Any] | None:
     """Expand one resolved charge point to its full site (station). The
     registry already scopes stations as physical sites, so this is a single
     station fetch — kept as its own function for parity with the setup flow's
@@ -337,7 +347,7 @@ async def async_resolve_site(hass: HomeAssistant, api_key: str, station: dict) -
     return groups.get(location_id)
 
 
-def group_by_location(stations: dict[str, dict]) -> dict[str, dict]:
+def group_by_location(stations: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
     """Group flattened charge-point dicts back into physical sites.
 
     The Austrian registry properly scopes a station as one physical site
@@ -347,7 +357,7 @@ def group_by_location(stations: dict[str, dict]) -> dict[str, dict]:
 
     Returns one summary dict per site: connector list plus aggregated
     count/availability, keyed by the location id."""
-    groups: dict[str, dict] = {}
+    groups: dict[str, dict[str, Any]] = {}
     for evse_id, s in stations.items():
         location_id = s.get("charging_station_id") or evse_id
         groups.setdefault(location_id, {"location_id": location_id, "connectors": {}})["connectors"][evse_id] = s
@@ -374,7 +384,7 @@ def group_by_location(stations: dict[str, dict]) -> dict[str, dict]:
     return groups
 
 
-def _parse_hhmm(value) -> int | None:
+def _parse_hhmm(value: Any) -> int | None:
     """'HH:MM' -> minutes since midnight, None if unparseable."""
     try:
         hours, minutes = str(value).split(":")
@@ -383,7 +393,7 @@ def _parse_hhmm(value) -> int | None:
         return None
 
 
-def is_open_now(opening_times: list | None, now: datetime | None = None) -> bool | None:
+def is_open_now(opening_times: list[Any] | None, now: datetime | None = None) -> bool | None:
     """Evaluate the converted opening schedule.
 
     Internal format: [{"on": "Saturday", "Period": [{"begin": "07:30",
@@ -428,7 +438,7 @@ def is_open_now(opening_times: list | None, now: datetime | None = None) -> bool
         return None
 
 
-def weekly_opening_periods(opening_times: list | None) -> dict[int, list[str]] | None:
+def weekly_opening_periods(opening_times: list[Any] | None) -> dict[int, list[str]] | None:
     """The converted opening schedule as weekday index (0 = Monday) ->
     sorted display periods ('07:30–20:00'). Days the schedule omits are
     absent (closed all day). Returns None when there is no usable schedule
@@ -451,7 +461,7 @@ def weekly_opening_periods(opening_times: list | None) -> dict[int, list[str]] |
         return None
 
 
-def is_closed_all_day_today(location: dict, now: datetime | None = None) -> bool:
+def is_closed_all_day_today(location: dict[str, Any], now: datetime | None = None) -> bool:
     """True when the schedule marks today as fully closed (no opening
     periods at all) — lets UIs say "closed today" instead of just "closed"
     (which also covers being outside today's hours)."""
@@ -464,7 +474,7 @@ def is_closed_all_day_today(location: dict, now: datetime | None = None) -> bool
     return not week.get(now.weekday())
 
 
-def site_status(location: dict) -> str:
+def site_status(location: dict[str, Any]) -> str:
     """Derived overall status of a whole site. Returns one of:
     available / occupied / closed / out_of_service / unknown.
 
@@ -495,12 +505,12 @@ def icon_for_status(status: str | None) -> str:
 
 
 def apply_filters(
-    stations: dict[str, dict],
+    stations: dict[str, dict[str, Any]],
     min_power_kw: float,
     plug_type: str,
     status: str,
     operator: str,
-) -> dict[str, dict]:
+) -> dict[str, dict[str, Any]]:
     """Filter stations using canonical (language-independent) filter values."""
     result = {}
     for station_id, s in stations.items():
@@ -522,7 +532,7 @@ def _entry_api_key(entry: ConfigEntry) -> str:
     return entry.data.get(CONF_API_KEY) or ""
 
 
-class LadestellenAtCoordinator(DataUpdateCoordinator[dict]):
+class LadestellenAtCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     """Fetches charging stations within the configured radius and applies the
     current (live-adjustable) filters from the config entry's options."""
 
@@ -539,7 +549,7 @@ class LadestellenAtCoordinator(DataUpdateCoordinator[dict]):
         self._entry = entry
         self.issues = IssueReporter(hass, entry.entry_id)
 
-    async def _async_update_data(self) -> dict:
+    async def _async_update_data(self) -> dict[str, Any]:
         data = self._entry.data
         try:
             all_stations = await async_fetch_stations(
@@ -606,7 +616,7 @@ class LadestellenAtCoordinator(DataUpdateCoordinator[dict]):
         }
 
 
-class FavoriteStationCoordinator(DataUpdateCoordinator[dict]):
+class FavoriteStationCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     """Fetches a single pinned favorite charge point's current status by its
     EvseID — independent of any location or radius."""
 
@@ -621,7 +631,7 @@ class FavoriteStationCoordinator(DataUpdateCoordinator[dict]):
         self._entry = entry
         self.issues = IssueReporter(hass, entry.entry_id)
 
-    async def _async_update_data(self) -> dict:
+    async def _async_update_data(self) -> dict[str, Any]:
         evse_id = self._entry.data[CONF_STATION_ID]
         try:
             station = await async_fetch_station_by_id(self.hass, _entry_api_key(self._entry), evse_id)
@@ -635,7 +645,9 @@ class FavoriteStationCoordinator(DataUpdateCoordinator[dict]):
         self.issues.clear("unreachable")
         if station is None:
             self.issues.raise_now("favorite_missing", {"station": evse_id})
-            raise UpdateFailed(f"Charge point {evse_id} no longer found in ladestellen.at data")
+            raise _failed(
+                "favorite_missing", f"Charge point {evse_id} no longer found in ladestellen.at data", station=evse_id
+            )
         self.issues.clear("favorite_missing")
         return station
 
@@ -644,7 +656,7 @@ class FavoriteStationCoordinator(DataUpdateCoordinator[dict]):
 _CONNECTOR_NUMBER = re.compile(r"_connector_(\d+)_status$")
 
 
-class FavoriteLocationCoordinator(DataUpdateCoordinator[dict]):
+class FavoriteLocationCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     """Fetches every charge point at a single pinned site (station) by its
     country/operator/station path — independent of any search radius."""
 
@@ -660,7 +672,7 @@ class FavoriteLocationCoordinator(DataUpdateCoordinator[dict]):
         self.issues = IssueReporter(hass, entry.entry_id)
         self._numbers: dict[str, int] = {}
 
-    async def _async_update_data(self) -> dict:
+    async def _async_update_data(self) -> dict[str, Any]:
         location_id = self._entry.data[CONF_STATION_LOCATION_ID]
         try:
             connectors = await async_fetch_station_location(self.hass, _entry_api_key(self._entry), location_id)
@@ -674,7 +686,11 @@ class FavoriteLocationCoordinator(DataUpdateCoordinator[dict]):
         self.issues.clear("unreachable")
         if not connectors:
             self.issues.raise_now("favorite_missing", {"station": location_id})
-            raise UpdateFailed(f"Site {location_id} no longer has any charge points in ladestellen.at data")
+            raise _failed(
+                "site_missing",
+                f"Site {location_id} no longer has any charge points in ladestellen.at data",
+                station=location_id,
+            )
         self.issues.clear("favorite_missing")
         groups = group_by_location(connectors)
         return groups.get(location_id) or max(groups.values(), key=lambda g: len(g["connectors"]))
@@ -693,7 +709,7 @@ class FavoriteLocationCoordinator(DataUpdateCoordinator[dict]):
                     sensors[evse_id] = entity.entity_id
         return sensors
 
-    def connector_numbers(self, connectors: dict[str, dict]) -> dict[str, int]:
+    def connector_numbers(self, connectors: dict[str, dict[str, Any]]) -> dict[str, int]:
         """The number of each charge point ("Charge Point n"), given once and
         never to another one. A charge point keeps the number in the entity id
         its status sensor is registered under. The others are numbered by

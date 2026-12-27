@@ -6,7 +6,7 @@
 [![Validate](https://github.com/prusuino/ha_austrian_charging_stations/actions/workflows/validate.yml/badge.svg)](https://github.com/prusuino/ha_austrian_charging_stations/actions/workflows/validate.yml)
 [![Tests](https://github.com/prusuino/ha_austrian_charging_stations/actions/workflows/tests.yml/badge.svg)](https://github.com/prusuino/ha_austrian_charging_stations/actions/workflows/tests.yml)
 [![Home Assistant](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2Fprusuino%2Fha_austrian_charging_stations%2Fmain%2Fhacs.json&query=%24.homeassistant&label=Home%20Assistant&suffix=%2B&color=41BDF5)](https://www.home-assistant.io/)
-[![Quality scale](https://img.shields.io/badge/Quality%20Scale-Bronze-cd7f32.svg)](https://developers.home-assistant.io/docs/core/integration-quality-scale/)
+[![Quality scale](https://img.shields.io/badge/Quality%20Scale-Platinum-e5e4e2.svg)](https://developers.home-assistant.io/docs/core/integration-quality-scale/)
 [![Downloads](https://img.shields.io/github/downloads/prusuino/ha_austrian_charging_stations/total?label=Downloads&color=brightgreen)](https://github.com/prusuino/ha_austrian_charging_stations/releases)
 <a href="https://www.buymeacoffee.com/prusuino"><img src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png" alt="Buy Me a Coffee" height="20"></a>
 
@@ -97,8 +97,8 @@ The [dashboard strategy](https://github.com/prusuino/ha_austrian_charging_statio
 | `sensor.at_charging_station_favorite_location_<name>_<id>_connector_<n>_power_kw` | Sensor | Charging power (kW) of charge point `<n>`. |
 | `sensor.at_charging_station_favorite_location_<name>_<id>_connector_<n>_price_ct_kwh` | Sensor | Ad-hoc price (cents per kWh) of charge point `<n>`. |
 | `sensor.at_charging_station_favorite_location_<name>_<id>_connector_<n>_plug_type` | Sensor | Plug type(s) of charge point `<n>`. |
-| `sensor.at_charging_station_favorite_location_<name>_<id>_connector_<n>_operator` | Sensor | Operator of charge point `<n>`. |
-| `sensor.at_charging_station_favorite_location_<name>_<id>_connector_<n>_station_id` | Sensor | The charge point's own EvseID (diagnostic). |
+| `sensor.at_charging_station_favorite_location_<name>_<id>_connector_<n>_operator` | Sensor | Operator of charge point `<n>`. Disabled by default on new installations (the site's summary sensor carries the operator); enable it on the device page if you want it. |
+| `sensor.at_charging_station_favorite_location_<name>_<id>_connector_<n>_station_id` | Sensor | The charge point's own EvseID (diagnostic). Disabled by default on new installations (the summary sensor lists every EvseID in its `connectors` attribute); enable it on the device page if you want it. |
 
 `<name>` and `<id>` are as for a favorite charge point above (`sensor.at_charging_station_favorite_location_hauptbahnhof_linz_k7qa_connector_1_status`). One set of these six per charge point is created automatically. A charge point keeps its number; one that joins the site later gets the next free number. The [dashboard strategy](https://github.com/prusuino/ha_austrian_charging_stations#dashboard) below renders the site's summary and per-charge-point state without you building a card by hand.
 
@@ -354,7 +354,7 @@ The integration is listed in the Marketplace default catalog (formerly the HACS 
 
 ## Quality scale
 
-The integration declares **Bronze** on the [Home Assistant integration quality scale](https://developers.home-assistant.io/docs/core/integration-quality-scale/): a config flow with tests, unique ids for every entity, brand images, installation and removal instructions, a connection check before an entry is created, no duplicate entries, runtime data on the config entry, and the other Bronze rules. The tier is self-assessed, as it is for every custom integration; the per-rule status, including what is still open for Silver and Gold, is in `custom_components/ladestellen_at/quality_scale.yaml`.
+The integration declares **Platinum** on the [Home Assistant integration quality scale](https://developers.home-assistant.io/docs/core/integration-quality-scale/). Bronze: a config flow with tests, unique ids for every entity, brand images, installation and removal instructions, a connection check before an entry is created, no duplicate entries, runtime data on the config entry. Silver on top of it: the entities and map markers go unavailable and say so in the log while ladestellen.at cannot be reached, a rejected API key asks for a new one, entries unload cleanly, every setup and Configure parameter is documented, parallel updates are declared, and the tests cover more than 95 % of the code (the test workflow fails below that). Gold on top of that: a device per entry, a diagnostics download, repair notices, a Reconfigure flow, entity names and error messages from the translation files in German, English, French and Italian, the fixed entity icons in `icons.json` (the status sensors and map markers keep the icon that follows their status), the rarely needed details per charge point disabled by default, and documentation of the data updates, use cases, examples, known limitations and troubleshooting. Platinum on top of that: no Python dependencies and Home Assistant's own web session for every request, and the whole code is typed and checked by mypy in strict mode on every push. The tier is self-assessed, as it is for every custom integration; the per-rule status is in `custom_components/ladestellen_at/quality_scale.yaml`.
 
 ## Notes
 

@@ -164,5 +164,92 @@
       "title": "Austrian Charging Stations: favorite no longer listed",
       "description": "The favorite {station} is no longer in the data of the charging-station registry. The charge point or site may have been removed or renumbered. Its entities stay unavailable. Pick another one with Reconfigure in the entry's menu, or remove the entry; this notice disappears when the favorite is listed again."
     }
+  },
+  "entity": {
+    "geo_location": {
+      "site": {
+        "name": "Charging Station {site}"
+      }
+    },
+    "number": {
+      "min_power": {
+        "name": "Charging Stations Minimum Power"
+      }
+    },
+    "select": {
+      "plug_type": {
+        "name": "Charging Stations Plug Type"
+      },
+      "status": {
+        "name": "Charging Stations Status"
+      },
+      "operator": {
+        "name": "Charging Stations Operator"
+      }
+    },
+    "sensor": {
+      "free": {
+        "name": "Charging Stations Free"
+      },
+      "free_plug": {
+        "name": "Charging Stations Free {plug}"
+      },
+      "status": {
+        "name": "Status"
+      },
+      "power": {
+        "name": "Charging Power"
+      },
+      "price": {
+        "name": "Price"
+      },
+      "plug_type": {
+        "name": "Plug Type"
+      },
+      "operator": {
+        "name": "Operator"
+      },
+      "station_id": {
+        "name": "Station ID"
+      },
+      "available": {
+        "name": "Available Charge Points"
+      },
+      "available_plug": {
+        "name": "Available Charge Points {plug}"
+      },
+      "connector_status": {
+        "name": "Charge Point {n} Status"
+      },
+      "connector_power": {
+        "name": "Charge Point {n} Charging Power"
+      },
+      "connector_price": {
+        "name": "Charge Point {n} Price"
+      },
+      "connector_plug_type": {
+        "name": "Charge Point {n} Plug Type"
+      },
+      "connector_operator": {
+        "name": "Charge Point {n} Operator"
+      },
+      "connector_station_id": {
+        "name": "Charge Point {n} Station ID"
+      }
+    }
+  },
+  "exceptions": {
+    "unreachable": {
+      "message": "ladestellen.at could not be reached: {error}"
+    },
+    "auth_failed": {
+      "message": "ladestellen.at rejected the API key."
+    },
+    "favorite_missing": {
+      "message": "The charge point {station} is no longer listed in the data of ladestellen.at."
+    },
+    "site_missing": {
+      "message": "The site {station} no longer has any charge points in the data of ladestellen.at."
+    }
   }
 }

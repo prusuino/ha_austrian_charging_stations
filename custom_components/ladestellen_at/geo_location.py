@@ -18,6 +18,7 @@ tracked via its sensors instead.
 from __future__ import annotations
 
 import logging
+from typing import Any
 
 from homeassistant.components.geo_location import GeolocationEvent
 from homeassistant.config_entries import ConfigEntry
@@ -33,6 +34,9 @@ from .localization import localized_site_status, localized_status, t
 _LOGGER = logging.getLogger(__name__)
 SOURCE = "ladestellen_at"
 ATTRIBUTION = "Data: ladestellen.at (E-Control Austria)"
+
+# Read-only entities fed by the entry's coordinator: nothing to limit.
+PARALLEL_UPDATES = 0
 
 _UNIQUE_ID_PREFIX = f"{DOMAIN}_loc_"
 
@@ -151,7 +155,7 @@ class ChargingSiteEvent(GeolocationEvent):
     _attr_source = SOURCE
     _attr_attribution = ATTRIBUTION
     _attr_unit_of_measurement = UnitOfLength.KILOMETERS
-    _attr_has_entity_name = False
+    _attr_has_entity_name = True
     # Hidden from Home Assistant's auto-generated default dashboard map (which
     # otherwise draws every geo_location entity in the system) — still shown
     # on a Map card that references them by source, which does not go through
@@ -166,7 +170,7 @@ class ChargingSiteEvent(GeolocationEvent):
         coordinator: LadestellenAtCoordinator,
         entry_id: str,
         location_id: str,
-        location: dict,
+        location: dict[str, Any],
     ) -> None:
         self._hass_ref = hass
         self._coordinator = coordinator
@@ -176,14 +180,16 @@ class ChargingSiteEvent(GeolocationEvent):
         name = location.get("station_name") or location.get("city") or t("station_fallback_name", hass)
         max_power = self._max_power_kw(location)
         power_text = f"{max_power:g}kW " if max_power else ""
-        prefix = t("station_entity_prefix", hass)
-        self._attr_name = f"{prefix} {power_text}– {name}"
+        # "Charging Station 150kW – <site>": the wording is in the translation
+        # files (entity.geo_location.site), power and site name are filled in.
+        self._attr_translation_key = "site"
+        self._attr_translation_placeholders = {"site": f"{power_text}– {name}"}
         self._attr_latitude = location.get("latitude")
         self._attr_longitude = location.get("longitude")
         self._attr_distance = location.get("distance_km")
 
     @callback
-    def update_location(self, location: dict) -> None:
+    def update_location(self, location: dict[str, Any]) -> None:
         """Refresh availability/attributes in place on a coordinator update,
         so the map label stays current without recreating the entity."""
         self._location = location
@@ -202,7 +208,7 @@ class ChargingSiteEvent(GeolocationEvent):
         return self._coordinator.last_update_success
 
     @staticmethod
-    def _max_power_kw(location: dict) -> float:
+    def _max_power_kw(location: dict[str, Any]) -> float:
         return max(
             ((c.get("power_kw") or 0) for c in location.get("connectors", {}).values()),
             default=0,
@@ -216,7 +222,7 @@ class ChargingSiteEvent(GeolocationEvent):
         location = self._location
         connectors = location.get("connectors", {})
         if len(connectors) <= 1:
-            only = next(iter(connectors.values()), {})
+            only: dict[str, Any] = next(iter(connectors.values()), {})
             if only.get("status") == "OutOfService" and not location.get("open_24h"):
                 return localized_site_status("closed", self._hass_ref)
             return localized_status(only.get("status"), self._hass_ref)
@@ -235,7 +241,7 @@ class ChargingSiteEvent(GeolocationEvent):
         )
 
     @property
-    def icon(self):
+    def icon(self) -> str | None:
         if self._location.get("count_available", 0) > 0:
             return icon_for_status("Available")
         connectors = self._location.get("connectors", {})
@@ -247,7 +253,7 @@ class ChargingSiteEvent(GeolocationEvent):
         return icon_for_status(None)
 
     @property
-    def extra_state_attributes(self):
+    def extra_state_attributes(self) -> dict[str, Any]:
         location = self._location
         connectors = location.get("connectors", {})
         plug_types = sorted({p for c in connectors.values() for p in (c.get("plugs") or [])})

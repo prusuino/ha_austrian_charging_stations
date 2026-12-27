@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers.device_registry import DeviceInfo
+from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
 
 from .const import (
     CONF_ENTRY_TYPE,
@@ -36,18 +36,18 @@ def device_info(hass: HomeAssistant, entry: ConfigEntry) -> DeviceInfo:
     entry_type = entry.data.get(CONF_ENTRY_TYPE)
     if entry_type == ENTRY_TYPE_FAVORITE:
         name = entry.title
-        model = "Charging infrastructure data (WFS) — single favorite charge point"
+        model = "Charging station registry (E-Control) — single favorite charge point"
     elif entry_type == ENTRY_TYPE_FAVORITE_LOCATION:
         name = entry.title
-        model = "Charging infrastructure data (WFS) — favorite site (all charge points)"
+        model = "Charging station registry (E-Control) — favorite site (all charge points)"
     else:
         name = t("device_name", hass, radius=entry.data.get(CONF_RADIUS_KM))
-        model = "Charging infrastructure data (WFS)"
+        model = "Charging station registry (E-Control)"
     return DeviceInfo(
         identifiers={(DOMAIN, entry.entry_id)},
         sw_version=VERSION,
         name=name,
         manufacturer="ladestellen.at (E-Control Austria)",
         model=model,
-        entry_type="service",
+        entry_type=DeviceEntryType.SERVICE,
     )

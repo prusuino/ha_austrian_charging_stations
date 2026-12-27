@@ -1,13 +1,17 @@
-"""Runtime string localization (entity names, card content, select options).
+"""Runtime string localization (device names, states, card content, select options).
 
-Home Assistant's built-in translation system (strings.json / translations/*.json)
-only covers config/options flow text. Entity names, card content, and select
-option values are set directly by this integration's Python code and
-are not covered by that mechanism, so we do our own minimal lookup here, keyed
-by hass.config.language. Falls back to English for any language we don't have
+Entity names, exception messages and the config/options flow text come from
+Home Assistant's translation files (strings.json / translations/*.json).
+What this integration's Python code sets directly is not covered by that
+mechanism: the device name, the status texts shown as states and attributes,
+the picker labels and the select option values. Those are looked up here,
+keyed by hass.config.language, and stay as they are so existing automations
+keep their values. Falls back to English for any language we don't have
 strings for.
 """
 from __future__ import annotations
+
+from typing import Any
 
 from homeassistant.core import HomeAssistant
 
@@ -19,30 +23,6 @@ STRINGS: dict[str, dict[str, str]] = {
         "en": "Charging Stations Austria (Radius {radius} km)",
         "fr": "Bornes de recharge Autriche (Rayon {radius} km)",
         "it": "Stazioni di ricarica Austria (Raggio {radius} km)",
-    },
-    "min_power_name": {
-        "de": "Ladestationen Mindestleistung",
-        "en": "Charging Stations Minimum Power",
-        "fr": "Bornes de recharge puissance minimale",
-        "it": "Stazioni di ricarica potenza minima",
-    },
-    "plug_type_name": {
-        "de": "Ladestationen Steckertyp",
-        "en": "Charging Stations Plug Type",
-        "fr": "Bornes de recharge type de connecteur",
-        "it": "Stazioni di ricarica tipo di connettore",
-    },
-    "status_name": {
-        "de": "Ladestationen Status",
-        "en": "Charging Stations Status",
-        "fr": "Bornes de recharge statut",
-        "it": "Stazioni di ricarica stato",
-    },
-    "operator_name": {
-        "de": "Ladestationen Betreiber",
-        "en": "Charging Stations Operator",
-        "fr": "Bornes de recharge exploitant",
-        "it": "Stazioni di ricarica gestore",
     },
     "option_all": {
         "de": "Alle",
@@ -61,24 +41,6 @@ STRINGS: dict[str, dict[str, str]] = {
         "en": "Occupied only",
         "fr": "Occupées uniquement",
         "it": "Solo occupate",
-    },
-    "sensor_free_name": {
-        "de": "Ladestationen frei",
-        "en": "Charging Stations Free",
-        "fr": "Bornes de recharge libres",
-        "it": "Stazioni di ricarica libere",
-    },
-    "sensor_free_plug_name": {
-        "de": "Ladestationen frei {plug}",
-        "en": "Charging Stations Free {plug}",
-        "fr": "Bornes de recharge libres {plug}",
-        "it": "Stazioni di ricarica libere {plug}",
-    },
-    "station_entity_prefix": {
-        "de": "Ladestation",
-        "en": "Charging Station",
-        "fr": "Borne de recharge",
-        "it": "Stazione di ricarica",
     },
     "map_label_free": {
         "de": "{free}/{total} frei",
@@ -146,36 +108,6 @@ STRINGS: dict[str, dict[str, str]] = {
         "fr": "Borne de recharge {name}",
         "it": "Stazione di ricarica {name}",
     },
-    "favorite_status_name": {
-        "de": "Status",
-        "en": "Status",
-        "fr": "Statut",
-        "it": "Stato",
-    },
-    "favorite_power_name": {
-        "de": "Ladeleistung",
-        "en": "Charging Power",
-        "fr": "Puissance de charge",
-        "it": "Potenza di ricarica",
-    },
-    "favorite_plug_type_name": {
-        "de": "Steckertyp",
-        "en": "Plug Type",
-        "fr": "Type de connecteur",
-        "it": "Tipo di connettore",
-    },
-    "favorite_operator_name": {
-        "de": "Betreiber",
-        "en": "Operator",
-        "fr": "Exploitant",
-        "it": "Gestore",
-    },
-    "favorite_station_id_name": {
-        "de": "Station-ID",
-        "en": "Station ID",
-        "fr": "ID de la borne",
-        "it": "ID stazione",
-    },
     "favorite_pick_label": {
         "de": "{name} · {power:g}kW · {distance}km · {status}",
         "en": "{name} · {power:g}kW · {distance}km · {status}",
@@ -194,12 +126,6 @@ STRINGS: dict[str, dict[str, str]] = {
         "fr": "dès {price:g} ct/kWh",
         "it": "da {price:g} ct/kWh",
     },
-    "favorite_price_name": {
-        "de": "Preis",
-        "en": "Price",
-        "fr": "Prix",
-        "it": "Prezzo",
-    },
     "favorite_location_device_name": {
         "de": "Ladestandort {name}",
         "en": "Charging Site {name}",
@@ -211,24 +137,6 @@ STRINGS: dict[str, dict[str, str]] = {
         "en": "📍 {name} ({count} charge points) · {distance}km",
         "fr": "📍 {name} ({count} points de charge) · {distance}km",
         "it": "📍 {name} ({count} punti di ricarica) · {distance}km",
-    },
-    "favorite_location_available_name": {
-        "de": "Freie Ladepunkte",
-        "en": "Available Charge Points",
-        "fr": "Points de charge disponibles",
-        "it": "Punti di ricarica disponibili",
-    },
-    "favorite_location_available_plug_name": {
-        "de": "Freie Ladepunkte {plug}",
-        "en": "Available Charge Points {plug}",
-        "fr": "Points de charge disponibles {plug}",
-        "it": "Punti di ricarica disponibili {plug}",
-    },
-    "favorite_location_connector_prefix": {
-        "de": "Ladepunkt {n}",
-        "en": "Charge Point {n}",
-        "fr": "Point de charge {n}",
-        "it": "Punto di ricarica {n}",
     },
     "favorite_scope_site": {
         "de": "Ganzen Standort favorisieren ({count} Ladepunkte)",
@@ -297,7 +205,7 @@ def get_language(hass: HomeAssistant) -> str:
     return lang if lang in SUPPORTED_LANGUAGES else "en"
 
 
-def t(key: str, hass: HomeAssistant, **kwargs) -> str:
+def t(key: str, hass: HomeAssistant, **kwargs: Any) -> str:
     """Look up a localized string by key, formatted with kwargs."""
     lang = get_language(hass)
     template = STRINGS.get(key, {}).get(lang) or STRINGS.get(key, {}).get("en") or key
@@ -326,7 +234,7 @@ def localized_site_status(status: str | None, hass: HomeAssistant) -> str:
     return t(key, hass)
 
 
-def _price_suffix(price_cent, hass: HomeAssistant, from_prefix: bool = False) -> str:
+def _price_suffix(price_cent: Any, hass: HomeAssistant, from_prefix: bool = False) -> str:
     """' · 52.8 ct/kWh' (euro cents; or the localized 'from …' variant for
     sites whose charge points have differing prices); empty when no price
     is known."""
@@ -336,7 +244,7 @@ def _price_suffix(price_cent, hass: HomeAssistant, from_prefix: bool = False) ->
     return " · " + t(key, hass, price=round(price_cent, 1))
 
 
-def station_display_label(station: dict, hass: HomeAssistant) -> str:
+def station_display_label(station: dict[str, Any], hass: HomeAssistant) -> str:
     """One-line label for a station in the favorite-picker dropdown."""
     name = station.get("station_name") or station.get("city") or t("station_fallback_name", hass)
     return (
@@ -352,14 +260,14 @@ def station_display_label(station: dict, hass: HomeAssistant) -> str:
     )
 
 
-def location_display_label(location: dict, hass: HomeAssistant) -> str:
+def location_display_label(location: dict[str, Any], hass: HomeAssistant) -> str:
     """One-line label for a whole physical site in the favorite-picker
     dropdown, listed alongside the individual per-connector options."""
     name = location.get("station_name") or location.get("city") or t("station_fallback_name", hass)
     prices = {
-        c.get("price_cent_kwh")
+        c["price_cent_kwh"]
         for c in (location.get("connectors") or {}).values()
-        if isinstance(c.get("price_cent_kwh"), (int, float)) and c.get("price_cent_kwh") > 0
+        if isinstance(c.get("price_cent_kwh"), (int, float)) and c["price_cent_kwh"] > 0
     }
     return (
         t(

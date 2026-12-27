@@ -1,4 +1,66 @@
 {
+  "entity": {
+    "number": {
+      "min_power": {
+        "default": "mdi:ev-station"
+      }
+    },
+    "select": {
+      "plug_type": {
+        "default": "mdi:power-plug-outline"
+      },
+      "status": {
+        "default": "mdi:ev-plug-ccs2"
+      },
+      "operator": {
+        "default": "mdi:domain"
+      }
+    },
+    "sensor": {
+      "free": {
+        "default": "mdi:ev-station"
+      },
+      "free_plug": {
+        "default": "mdi:ev-plug-ccs2"
+      },
+      "power": {
+        "default": "mdi:lightning-bolt"
+      },
+      "price": {
+        "default": "mdi:cash"
+      },
+      "plug_type": {
+        "default": "mdi:power-plug-outline"
+      },
+      "operator": {
+        "default": "mdi:domain"
+      },
+      "station_id": {
+        "default": "mdi:identifier"
+      },
+      "available": {
+        "default": "mdi:ev-station"
+      },
+      "available_plug": {
+        "default": "mdi:ev-plug-ccs2"
+      },
+      "connector_power": {
+        "default": "mdi:lightning-bolt"
+      },
+      "connector_price": {
+        "default": "mdi:cash"
+      },
+      "connector_plug_type": {
+        "default": "mdi:power-plug-outline"
+      },
+      "connector_operator": {
+        "default": "mdi:domain"
+      },
+      "connector_station_id": {
+        "default": "mdi:identifier"
+      }
+    }
+  },
   "triggers": {
     "favorite_became_available": {
       "trigger": "mdi:ev-station"

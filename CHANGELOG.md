@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- **Quality scale: Platinum** (before: Bronze). Entity names, icons and the messages of a failed update come from Home Assistant's translation files in German, English, French and Italian, the tests cover more than 95 % of the code, and the whole code is typed and checked by mypy in strict mode.
+- **What you notice: next to nothing on an existing installation.** Entity ids, values, attributes and history are unchanged, and the names read as before. On a Home Assistant older than 2026.10 the device name is now put in front of the name of the sensors, the number and the selects. If you gave an entity a name of your own, Home Assistant 2026.11 and newer may show the device name in front of it.
+- The entities whose icon never changes no longer carry an `icon` state attribute, because Home Assistant now takes their icon from `icons.json`. They look the same; only a template that read `state_attr(…, 'icon')` of one of them gets nothing. The status sensors and the map markers keep the attribute.
+- On a **new** installation the two detail sensors *Charge Point n Operator* and *Charge Point n Station ID* of a favorite site start disabled: the site's summary sensor already carries the operator and every EvseID. Enable them on the device page if you want them; sensors you already have stay enabled.
+- Fixed: the device page called the source "WFS", which ladestellen.at is not.
+
 ## 1.8.0 — 2026-12-22
 
 - **Fixed: sites whose charge points report no status were shown as "0/14 available" on the map**, which reads as fully occupied. They now say "Unknown", and the sensors count such charge points in the new attributes `count_unknown` and `unknown_after_filter`.

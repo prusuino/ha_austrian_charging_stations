@@ -23,7 +23,9 @@ rules:
   docs-removal-instructions: done
   entity-event-setup: done
   entity-unique-id: done
-  has-entity-name: done
+  has-entity-name:
+    status: done
+    comment: Every entity has has_entity_name and a translation key; the name is the device name followed by the entity name. Map markers have no device and keep their own name.
   runtime-data:
     status: done
     comment: The entry's coordinator is entry.runtime_data.
@@ -41,11 +43,15 @@ rules:
   entity-unavailable: done
   integration-owner: done
   log-when-unavailable: done
-  parallel-updates: todo
+  parallel-updates:
+    status: done
+    comment: PARALLEL_UPDATES = 0 on all four platforms; sensors and markers only read their coordinator, number and select only store an option.
   reauthentication-flow:
     status: done
     comment: A rejected API key starts the reauth flow.
-  test-coverage: todo
+  test-coverage:
+    status: done
+    comment: Above 95 % of statements and branches; the test workflow fails below that.
 
   # Gold
   devices: done
@@ -70,12 +76,18 @@ rules:
     comment: One device per entry; sites are map markers, not devices.
   entity-category: done
   entity-device-class: done
-  entity-disabled-by-default: todo
+  entity-disabled-by-default:
+    status: done
+    comment: The operator and EvseID sensors of each charge point of a favorite site are disabled by default (the site's summary sensor carries both); everything else is a primary value or shown by the bundled card and dashboard.
   entity-translations:
-    status: todo
-    comment: Entity names come from the integration's own localization helper, not from translation keys.
-  exception-translations: todo
-  icon-translations: done
+    status: done
+    comment: Names from entity.<platform>.<key>.name in German, English, French and Italian, with placeholders for the plug type, the charge point number and the site of a map marker. The device name, the status texts shown as states and the select options stay with localization.py, so existing automations keep their values.
+  exception-translations:
+    status: done
+    comment: Every UpdateFailed and ConfigEntryAuthFailed carries a translation key (exceptions in strings.json).
+  icon-translations:
+    status: done
+    comment: Every fixed entity icon is in icons.json under entity.<platform>.<key>.default, next to those of the triggers and conditions. Three icons follow the status and stay in code, because the state of these entities is a localized text (or a distance) that icons.json cannot key on - the status sensor of a favorite charge point and of a favorite site, the status sensor of each charge point of a site, and the map markers.
   reconfiguration-flow: done
   repair-issues: done
   stale-devices:
@@ -85,4 +97,6 @@ rules:
   # Platinum
   async-dependency: done
   inject-websession: done
-  strict-typing: todo
+  strict-typing:
+    status: done
+    comment: mypy in strict mode over the whole integration on every push (the Types workflow).

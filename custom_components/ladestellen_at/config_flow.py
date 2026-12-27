@@ -19,7 +19,6 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
-import voluptuous as vol
 from homeassistant.config_entries import ConfigEntry, ConfigFlow, ConfigFlowResult, OptionsFlow
 from homeassistant.helpers import entity_registry as er
 from homeassistant.core import callback
@@ -35,6 +34,11 @@ from homeassistant.helpers.selector import (
     TextSelectorConfig,
     TextSelectorType,
 )
+
+try:  # Home Assistant 2026.10 and newer validate with probatio
+    import probatio as vol
+except ImportError:  # pragma: no cover - older Home Assistant
+    import voluptuous as vol  # type: ignore[no-redef]
 
 # Whether the entry's update listener reloads the entry on a change (then a
 # reconfigure must not reload again, see _finish).
@@ -103,16 +107,16 @@ class LadestellenAtConfigFlow(ConfigFlow, domain=DOMAIN):
         return LadestellenAtOptionsFlow()
 
     def __init__(self) -> None:
-        self._favorite_candidates: dict[str, dict] = {}
+        self._favorite_candidates: dict[str, dict[str, Any]] = {}
         self._entry: ConfigEntry | None = None
         self._api_key: str = ""
         # Carried between favorite -> favorite_scope when an entered EvseID
         # turns out to sit at a multi-connector site.
-        self._pending_station: dict | None = None
-        self._pending_site: dict | None = None
+        self._pending_station: dict[str, Any] | None = None
+        self._pending_site: dict[str, Any] | None = None
         self._pending_name: str | None = None
         # Carried between favorite -> favorite_confirm (ID path).
-        self._confirm_station: dict | None = None
+        self._confirm_station: dict[str, Any] | None = None
         self._confirm_location_id: str | None = None
 
     async def async_step_reauth(self, entry_data: Mapping[str, Any]) -> ConfigFlowResult:
@@ -145,7 +149,7 @@ class LadestellenAtConfigFlow(ConfigFlow, domain=DOMAIN):
 
     # ------------------------------------------------------------ reconfigure
 
-    async def async_step_reconfigure(self, user_input: dict[str, Any] | None = None):
+    async def async_step_reconfigure(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """Change the entry with the same steps as its setup. The entry
         keeps its id, so its entities keep their ids and history; the
         entities of a station or location that is no longer selected are
@@ -167,7 +171,7 @@ class LadestellenAtConfigFlow(ConfigFlow, domain=DOMAIN):
         if self._entry is None or self.unique_id != self._entry.unique_id:
             self._abort_if_unique_id_configured()
 
-    def _finish(self, *, title: str, data: dict[str, Any], options: dict[str, Any] | None = None):
+    def _finish(self, *, title: str, data: dict[str, Any], options: dict[str, Any] | None = None) -> ConfigFlowResult:
         """Create the entry, or update the one being reconfigured in place."""
         if self._entry is None:
             if options is not None:
@@ -196,7 +200,7 @@ class LadestellenAtConfigFlow(ConfigFlow, domain=DOMAIN):
             self.hass.config_entries.async_schedule_reload(entry.entry_id)
         return self.async_abort(reason="reconfigure_successful")
 
-    def _reconfigured_options(self, entry, options: dict[str, Any] | None) -> dict[str, Any]:
+    def _reconfigured_options(self, entry: ConfigEntry, options: dict[str, Any] | None) -> dict[str, Any]:
         """The options to keep on a reconfigure: the user's current ones."""
         return dict(entry.options)
 
@@ -392,7 +396,7 @@ class LadestellenAtConfigFlow(ConfigFlow, domain=DOMAIN):
             name = user_input.get(CONF_FAVORITE_NAME)
             if self._confirm_station is not None:
                 return await self._create_favorite_entry(self._confirm_station, name)
-            return await self._create_favorite_location_entry(self._confirm_location_id, name)
+            return await self._create_favorite_location_entry(self._confirm_location_id or "", name)
 
         station = self._confirm_station or {}
         desc_parts = [p for p in [station.get("station_name"), station.get("city")] if p]
@@ -455,7 +459,7 @@ class LadestellenAtConfigFlow(ConfigFlow, domain=DOMAIN):
             description_placeholders={"count": str(len(connector_options))},
         )
 
-    async def _create_favorite_entry(self, station: dict, custom_name: str | None) -> ConfigFlowResult:
+    async def _create_favorite_entry(self, station: dict[str, Any], custom_name: str | None) -> ConfigFlowResult:
         evse_id = station.get("evse_id")
         await self.async_set_unique_id(f"favorite_{evse_id}")
         self._abort_if_taken()

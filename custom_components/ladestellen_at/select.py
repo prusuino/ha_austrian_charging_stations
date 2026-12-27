@@ -28,6 +28,9 @@ from .coordinator import LadestellenAtCoordinator
 from .device import device_info, entry_suffix
 from .localization import t
 
+# Setting a value only stores an option of the config entry: nothing to limit.
+PARALLEL_UPDATES = 0
+
 
 async def async_setup_entry(
     hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback
@@ -49,7 +52,7 @@ class _FilterSelect(CoordinatorEntity[LadestellenAtCoordinator], SelectEntity):
     the availability sensor's does (number.py explains why). First creation
     only; existing entities keep their id."""
 
-    _attr_has_entity_name = False
+    _attr_has_entity_name = True
     _option_key: str
 
     def __init__(self, hass: HomeAssistant, coordinator: LadestellenAtCoordinator, entry: ConfigEntry) -> None:
@@ -62,14 +65,13 @@ class _FilterSelect(CoordinatorEntity[LadestellenAtCoordinator], SelectEntity):
 class PlugTypeSelect(_FilterSelect):
     """Filter by plug type (e.g. CCS only)."""
 
-    _attr_icon = "mdi:power-plug-outline"
     _option_key = CONF_PLUG_TYPE
 
     def __init__(self, hass: HomeAssistant, coordinator: LadestellenAtCoordinator, entry: ConfigEntry) -> None:
         super().__init__(hass, coordinator, entry)
-        self._attr_name = t("plug_type_name", hass)
+        self._attr_translation_key = "plug_type"
         self._attr_unique_id = f"{entry.entry_id}_plug_type"
-        radius = entry.data.get(CONF_RADIUS_KM)
+        radius = entry.data[CONF_RADIUS_KM]
         self.entity_id = f"select.at_charging_stations_plug_type_{round(radius)}km_{entry_suffix(entry)}"
 
     @property
@@ -91,14 +93,13 @@ class PlugTypeSelect(_FilterSelect):
 class StatusSelect(_FilterSelect):
     """Filter by availability status."""
 
-    _attr_icon = "mdi:ev-plug-ccs2"
     _option_key = CONF_STATUS
 
     def __init__(self, hass: HomeAssistant, coordinator: LadestellenAtCoordinator, entry: ConfigEntry) -> None:
         super().__init__(hass, coordinator, entry)
-        self._attr_name = t("status_name", hass)
+        self._attr_translation_key = "status"
         self._attr_unique_id = f"{entry.entry_id}_status"
-        radius = entry.data.get(CONF_RADIUS_KM)
+        radius = entry.data[CONF_RADIUS_KM]
         self.entity_id = f"select.at_charging_stations_status_{round(radius)}km_{entry_suffix(entry)}"
 
     @property
@@ -132,14 +133,13 @@ class StatusSelect(_FilterSelect):
 class OperatorSelect(_FilterSelect):
     """Filter by operator."""
 
-    _attr_icon = "mdi:domain"
     _option_key = CONF_OPERATOR
 
     def __init__(self, hass: HomeAssistant, coordinator: LadestellenAtCoordinator, entry: ConfigEntry) -> None:
         super().__init__(hass, coordinator, entry)
-        self._attr_name = t("operator_name", hass)
+        self._attr_translation_key = "operator"
         self._attr_unique_id = f"{entry.entry_id}_operator"
-        radius = entry.data.get(CONF_RADIUS_KM)
+        radius = entry.data[CONF_RADIUS_KM]
         self.entity_id = f"select.at_charging_stations_operator_{round(radius)}km_{entry_suffix(entry)}"
 
     @property

@@ -3,6 +3,7 @@ favorite entries (single charge point or whole site)."""
 from __future__ import annotations
 
 import logging
+from typing import Any
 
 from homeassistant.components.sensor import SensorDeviceClass, SensorEntity, SensorStateClass
 from homeassistant.config_entries import ConfigEntry
@@ -10,6 +11,7 @@ from homeassistant.const import EntityCategory, UnitOfPower
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.helpers.typing import StateType
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from homeassistant.util import slugify
 
@@ -47,8 +49,11 @@ from .localization import localized_site_status, localized_status, t, weekday_sh
 _LOGGER = logging.getLogger(__name__)
 ATTRIBUTION = "Data: ladestellen.at (E-Control Austria)"
 
+# Read-only entities fed by the entry's coordinator: nothing to limit.
+PARALLEL_UPDATES = 0
 
-def _opening_hours_display(data: dict, hass) -> str | None:
+
+def _opening_hours_display(data: dict[str, Any], hass: HomeAssistant) -> str | None:
     """Localized one-line weekly opening schedule ('Mo–Fr 08:00–20:00 ·
     Sa 07:30–18:00', or '24 h geöffnet') — None when the source has no
     schedule data for this site. Consecutive weekdays with identical hours
@@ -59,7 +64,7 @@ def _opening_hours_display(data: dict, hass) -> str | None:
     week = weekly_opening_periods(data.get("opening_times"))
     if not week:
         return None
-    groups: list[list] = []  # [start_index, end_index, periods]
+    groups: list[list[Any]] = []  # [start_index, end_index, periods]
     for index in range(7):
         periods = week.get(index)
         if not periods:
@@ -100,10 +105,10 @@ async def async_setup_entry(
         # entry_suffix) — slugify(name) alone would suggest identical ids.
         site_slug = f"{slugify(site_name)}_{entry_suffix(entry)}"
         summary_sensor = FavoriteLocationSensor(hass, location_coordinator, entry, site_slug)
-        status_sensor = FavoriteLocationStatusSensor(hass, location_coordinator, entry, site_slug)
-        async_add_entities([summary_sensor, status_sensor])
+        site_status_sensor = FavoriteLocationStatusSensor(hass, location_coordinator, entry, site_slug)
+        async_add_entities([summary_sensor, site_status_sensor])
 
-        known_connectors: dict[str, list] = {}
+        known_connectors: dict[str, list[Any]] = {}
         known_plug_sensors: dict[str, FavoriteLocationPlugAvailableSensor] = {}
 
         @callback
@@ -175,14 +180,14 @@ async def async_setup_entry(
         _sync_connector_entities()
         return
 
-    coordinator: LadestellenAtCoordinator = entry.runtime_data
-    async_add_entities([ChargingStationsFreeSensor(hass, coordinator, entry)])
+    radius_coordinator: LadestellenAtCoordinator = entry.runtime_data
+    async_add_entities([ChargingStationsFreeSensor(hass, radius_coordinator, entry)])
 
     # Dedicated per-plug-type available-count sensors, chosen in the
     # integration's Configure dialog. Synced live: selecting a type adds its
     # sensor, deselecting removes it — no reload needed (the entry's update
     # listener in __init__ only refreshes the coordinator, it never reloads).
-    known_plug_sensors: dict[str, ChargingStationsPlugTypeFreeSensor] = {}
+    known_type_sensors: dict[str, ChargingStationsPlugTypeFreeSensor] = {}
 
     @callback
     def _sync_plug_type_sensors() -> None:
@@ -190,19 +195,21 @@ async def async_setup_entry(
 
         new_entities = []
         for plug_type in selected:
-            if plug_type not in known_plug_sensors:
-                sensor = ChargingStationsPlugTypeFreeSensor(hass, coordinator, entry, plug_type)
-                known_plug_sensors[plug_type] = sensor
+            if plug_type not in known_type_sensors:
+                sensor = ChargingStationsPlugTypeFreeSensor(hass, radius_coordinator, entry, plug_type)
+                known_type_sensors[plug_type] = sensor
                 new_entities.append(sensor)
         if new_entities:
             async_add_entities(new_entities)
 
         registry = er.async_get(hass)
-        for plug_type in [p for p in known_plug_sensors if p not in selected]:
-            sensor = known_plug_sensors.pop(plug_type)
+        for plug_type in [p for p in known_type_sensors if p not in selected]:
+            sensor = known_type_sensors.pop(plug_type)
             entity_id = sensor.entity_id
 
-            async def _remove(sensor=sensor, entity_id=entity_id) -> None:
+            async def _remove(
+                sensor: ChargingStationsPlugTypeFreeSensor = sensor, entity_id: str = entity_id
+            ) -> None:
                 if sensor.hass is not None:  # None: disabled in the registry, never added
                     await sensor.async_remove(force_remove=True)
                 # Drop the registry row too — unlike a map marker whose site
@@ -227,29 +234,29 @@ class ChargingStationsFreeSensor(CoordinatorEntity[LadestellenAtCoordinator], Se
     """Number of available charging stations within the configured radius that
     match the current filters (minimum power / plug type / operator)."""
 
-    _attr_has_entity_name = False
+    _attr_has_entity_name = True
     _attr_attribution = ATTRIBUTION
     _attr_state_class = SensorStateClass.MEASUREMENT
-    _attr_icon = "mdi:ev-station"
 
     def __init__(self, hass: HomeAssistant, coordinator: LadestellenAtCoordinator, entry: ConfigEntry) -> None:
         super().__init__(coordinator)
         self._entry = entry
-        self._attr_name = t("sensor_free_name", hass)
+        self._attr_translation_key = "free"
         self._attr_unique_id = f"{entry.entry_id}_free"
         self._attr_device_info = device_info(hass, entry)
         # Radius plus entry suffix: the radius alone does not tell two
         # entries at different locations apart (see entry_suffix). Suggested
         # on first creation only; existing entities keep their id.
-        radius = entry.data.get(CONF_RADIUS_KM)
+        radius = entry.data[CONF_RADIUS_KM]
         self.entity_id = f"sensor.at_charging_stations_available_{round(radius)}km_{entry_suffix(entry)}"
 
     @property
-    def native_value(self):
-        return (self.coordinator.data or {}).get("count_available_filtered", 0)
+    def native_value(self) -> StateType:
+        result: StateType = (self.coordinator.data or {}).get("count_available_filtered", 0)
+        return result
 
     @property
-    def extra_state_attributes(self):
+    def extra_state_attributes(self) -> dict[str, Any]:
         data = self.coordinator.data or {}
         options = self._entry.options
         return {
@@ -279,10 +286,9 @@ class ChargingStationsPlugTypeFreeSensor(CoordinatorEntity[LadestellenAtCoordina
     to Type 2 without the CCS sensor dropping to 0. Created per plug type
     selected in the integration's Configure dialog."""
 
-    _attr_has_entity_name = False
+    _attr_has_entity_name = True
     _attr_attribution = ATTRIBUTION
     _attr_state_class = SensorStateClass.MEASUREMENT
-    _attr_icon = "mdi:ev-plug-ccs2"
 
     def __init__(
         self, hass: HomeAssistant, coordinator: LadestellenAtCoordinator, entry: ConfigEntry, plug_type: str
@@ -291,35 +297,38 @@ class ChargingStationsPlugTypeFreeSensor(CoordinatorEntity[LadestellenAtCoordina
         self._plug_type = plug_type
         label = PLUG_TYPE_SHORT_LABELS.get(plug_type, plug_type)
         slug = PLUG_TYPE_SLUGS.get(plug_type) or slugify(plug_type)
-        self._attr_name = t("sensor_free_plug_name", hass, plug=label)
+        self._attr_translation_key = "free_plug"
+        self._attr_translation_placeholders = {"plug": label}
         self._attr_unique_id = f"{entry.entry_id}_free_{slug}"
         self._attr_device_info = device_info(hass, entry)
-        radius = entry.data.get(CONF_RADIUS_KM)
+        radius = entry.data[CONF_RADIUS_KM]
         self.entity_id = f"sensor.at_charging_stations_available_{round(radius)}km_{entry_suffix(entry)}_{slug}"
 
     @property
-    def native_value(self):
-        return ((self.coordinator.data or {}).get("available_by_plug_type") or {}).get(self._plug_type, 0)
+    def native_value(self) -> StateType:
+        result: StateType = ((self.coordinator.data or {}).get("available_by_plug_type") or {}).get(self._plug_type, 0)
+        return result
 
     @property
-    def extra_state_attributes(self):
+    def extra_state_attributes(self) -> dict[str, Any]:
         return {"plug_type": self._plug_type}
 
 
-def _favorite_name(entry: ConfigEntry, station: dict) -> str:
-    return (
+def _favorite_name(entry: ConfigEntry, station: dict[str, Any]) -> str:
+    result: str = (
         entry.data.get(CONF_FAVORITE_NAME)
         or station.get("station_name")
         or station.get("city")
         or entry.data[CONF_STATION_ID]
     )
+    return result
 
 
 class FavoriteStationSensor(CoordinatorEntity[FavoriteStationCoordinator], SensorEntity):
     """Current status of a single pinned favorite charging station,
     independent of any location or radius."""
 
-    _attr_has_entity_name = False
+    _attr_has_entity_name = True
     _attr_attribution = ATTRIBUTION
 
     def __init__(self, hass: HomeAssistant, coordinator: FavoriteStationCoordinator, entry: ConfigEntry) -> None:
@@ -327,7 +336,7 @@ class FavoriteStationSensor(CoordinatorEntity[FavoriteStationCoordinator], Senso
         self._hass_ref = hass
         self._entry = entry
         name = _favorite_name(entry, coordinator.data or {})
-        self._attr_name = t("favorite_status_name", hass)
+        self._attr_translation_key = "status"
         self._attr_unique_id = f"{entry.entry_id}_status"
         self._attr_device_info = device_info(hass, entry)
         # Name plus entry suffix: two favorites can share a name (see
@@ -335,16 +344,16 @@ class FavoriteStationSensor(CoordinatorEntity[FavoriteStationCoordinator], Senso
         self.entity_id = f"sensor.at_charging_station_favorite_{slugify(name)}_{entry_suffix(entry)}"
 
     @property
-    def native_value(self):
+    def native_value(self) -> StateType:
         station = self.coordinator.data
         return localized_status(station.get("status") if station else None, self._hass_ref)
 
     @property
-    def icon(self):
+    def icon(self) -> str | None:
         return icon_for_status((self.coordinator.data or {}).get("status"))
 
     @property
-    def extra_state_attributes(self):
+    def extra_state_attributes(self) -> dict[str, Any]:
         station = self.coordinator.data or {}
         return {
             "station_id": self._entry.data[CONF_STATION_ID],
@@ -390,24 +399,23 @@ class FavoriteStationPowerSensor(CoordinatorEntity[FavoriteStationCoordinator], 
     """Maximum charging power (kW) available at this favorite station, as its
     own graphable/tile-able sensor rather than a status-sensor attribute."""
 
-    _attr_has_entity_name = False
+    _attr_has_entity_name = True
     _attr_attribution = ATTRIBUTION
     _attr_device_class = SensorDeviceClass.POWER
     _attr_native_unit_of_measurement = UnitOfPower.KILO_WATT
     _attr_state_class = SensorStateClass.MEASUREMENT
-    _attr_icon = "mdi:lightning-bolt"
 
     def __init__(self, hass: HomeAssistant, coordinator: FavoriteStationCoordinator, entry: ConfigEntry) -> None:
         super().__init__(coordinator)
         self._entry = entry
         name = _favorite_name(entry, coordinator.data or {})
-        self._attr_name = t("favorite_power_name", hass)
+        self._attr_translation_key = "power"
         self._attr_unique_id = f"{entry.entry_id}_power"
         self._attr_device_info = device_info(hass, entry)
         self.entity_id = f"sensor.at_charging_station_favorite_{slugify(name)}_{entry_suffix(entry)}_power_kw"
 
     @property
-    def native_value(self):
+    def native_value(self) -> StateType:
         return (self.coordinator.data or {}).get("power_kw")
 
 
@@ -416,23 +424,22 @@ class FavoriteStationPriceSensor(CoordinatorEntity[FavoriteStationCoordinator], 
     favorite charge point. 0 for explicitly free chargers; unknown when the
     operator reports no price."""
 
-    _attr_has_entity_name = False
+    _attr_has_entity_name = True
     _attr_attribution = ATTRIBUTION
     _attr_native_unit_of_measurement = "ct/kWh"
     _attr_state_class = SensorStateClass.MEASUREMENT
     _attr_suggested_display_precision = 1
-    _attr_icon = "mdi:cash"
 
     def __init__(self, hass: HomeAssistant, coordinator: FavoriteStationCoordinator, entry: ConfigEntry) -> None:
         super().__init__(coordinator)
         name = _favorite_name(entry, coordinator.data or {})
-        self._attr_name = t("favorite_price_name", hass)
+        self._attr_translation_key = "price"
         self._attr_unique_id = f"{entry.entry_id}_price"
         self._attr_device_info = device_info(hass, entry)
         self.entity_id = f"sensor.at_charging_station_favorite_{slugify(name)}_{entry_suffix(entry)}_price_ct_kwh"
 
     @property
-    def native_value(self):
+    def native_value(self) -> StateType:
         station = self.coordinator.data or {}
         if station.get("free_of_charge"):
             return 0
@@ -442,20 +449,19 @@ class FavoriteStationPriceSensor(CoordinatorEntity[FavoriteStationCoordinator], 
 class FavoriteStationPlugTypeSensor(CoordinatorEntity[FavoriteStationCoordinator], SensorEntity):
     """Plug type(s) available at this favorite station."""
 
-    _attr_has_entity_name = False
+    _attr_has_entity_name = True
     _attr_attribution = ATTRIBUTION
-    _attr_icon = "mdi:power-plug-outline"
 
     def __init__(self, hass: HomeAssistant, coordinator: FavoriteStationCoordinator, entry: ConfigEntry) -> None:
         super().__init__(coordinator)
         name = _favorite_name(entry, coordinator.data or {})
-        self._attr_name = t("favorite_plug_type_name", hass)
+        self._attr_translation_key = "plug_type"
         self._attr_unique_id = f"{entry.entry_id}_plug_type"
         self._attr_device_info = device_info(hass, entry)
         self.entity_id = f"sensor.at_charging_station_favorite_{slugify(name)}_{entry_suffix(entry)}_plug_type"
 
     @property
-    def native_value(self):
+    def native_value(self) -> StateType:
         plugs = (self.coordinator.data or {}).get("plugs") or []
         return ", ".join(plugs) if plugs else None
 
@@ -463,20 +469,19 @@ class FavoriteStationPlugTypeSensor(CoordinatorEntity[FavoriteStationCoordinator
 class FavoriteStationOperatorSensor(CoordinatorEntity[FavoriteStationCoordinator], SensorEntity):
     """Operator of this favorite station."""
 
-    _attr_has_entity_name = False
+    _attr_has_entity_name = True
     _attr_attribution = ATTRIBUTION
-    _attr_icon = "mdi:domain"
 
     def __init__(self, hass: HomeAssistant, coordinator: FavoriteStationCoordinator, entry: ConfigEntry) -> None:
         super().__init__(coordinator)
         name = _favorite_name(entry, coordinator.data or {})
-        self._attr_name = t("favorite_operator_name", hass)
+        self._attr_translation_key = "operator"
         self._attr_unique_id = f"{entry.entry_id}_operator"
         self._attr_device_info = device_info(hass, entry)
         self.entity_id = f"sensor.at_charging_station_favorite_{slugify(name)}_{entry_suffix(entry)}_operator"
 
     @property
-    def native_value(self):
+    def native_value(self) -> StateType:
         return (self.coordinator.data or {}).get("operator")
 
 
@@ -485,32 +490,33 @@ class FavoriteStationIdSensor(CoordinatorEntity[FavoriteStationCoordinator], Sen
     entity for easy copy/reference from a dashboard, e.g. to set up another
     favorite for the same station elsewhere."""
 
-    _attr_has_entity_name = False
+    _attr_has_entity_name = True
     _attr_attribution = ATTRIBUTION
-    _attr_icon = "mdi:identifier"
     _attr_entity_category = EntityCategory.DIAGNOSTIC
 
     def __init__(self, hass: HomeAssistant, coordinator: FavoriteStationCoordinator, entry: ConfigEntry) -> None:
         super().__init__(coordinator)
         self._entry = entry
         name = _favorite_name(entry, coordinator.data or {})
-        self._attr_name = t("favorite_station_id_name", hass)
+        self._attr_translation_key = "station_id"
         self._attr_unique_id = f"{entry.entry_id}_station_id"
         self._attr_device_info = device_info(hass, entry)
         self.entity_id = f"sensor.at_charging_station_favorite_{slugify(name)}_{entry_suffix(entry)}_station_id"
 
     @property
-    def native_value(self):
-        return self._entry.data[CONF_STATION_ID]
+    def native_value(self) -> StateType:
+        result: StateType = self._entry.data[CONF_STATION_ID]
+        return result
 
 
-def _favorite_location_name(entry: ConfigEntry, location: dict) -> str:
-    return (
+def _favorite_location_name(entry: ConfigEntry, location: dict[str, Any]) -> str:
+    result: str = (
         entry.data.get(CONF_FAVORITE_NAME)
         or location.get("station_name")
         or location.get("city")
         or entry.data[CONF_STATION_LOCATION_ID]
     )
+    return result
 
 
 class FavoriteLocationSensor(CoordinatorEntity[FavoriteLocationCoordinator], SensorEntity):
@@ -520,10 +526,9 @@ class FavoriteLocationSensor(CoordinatorEntity[FavoriteLocationCoordinator], Sen
     also get their own sensors below, mirroring what a single favorite
     station gets, since attributes alone aren't convenient for dashboards."""
 
-    _attr_has_entity_name = False
+    _attr_has_entity_name = True
     _attr_attribution = ATTRIBUTION
     _attr_state_class = SensorStateClass.MEASUREMENT
-    _attr_icon = "mdi:ev-station"
 
     def __init__(
         self, hass: HomeAssistant, coordinator: FavoriteLocationCoordinator, entry: ConfigEntry, site_slug: str
@@ -531,17 +536,18 @@ class FavoriteLocationSensor(CoordinatorEntity[FavoriteLocationCoordinator], Sen
         super().__init__(coordinator)
         self._hass_ref = hass
         self._entry = entry
-        self._attr_name = t("favorite_location_available_name", hass)
+        self._attr_translation_key = "available"
         self._attr_unique_id = f"{entry.entry_id}_available"
         self._attr_device_info = device_info(hass, entry)
         self.entity_id = f"sensor.at_charging_station_favorite_location_{site_slug}"
 
     @property
-    def native_value(self):
-        return (self.coordinator.data or {}).get("count_available", 0)
+    def native_value(self) -> StateType:
+        result: StateType = (self.coordinator.data or {}).get("count_available", 0)
+        return result
 
     @property
-    def extra_state_attributes(self):
+    def extra_state_attributes(self) -> dict[str, Any]:
         location = self.coordinator.data or {}
         if not location:
             return {}
@@ -613,7 +619,7 @@ class FavoriteLocationStatusSensor(CoordinatorEntity[FavoriteLocationCoordinator
     broken 24h site (the source has no opening-hours data, see
     coordinator.site_status)."""
 
-    _attr_has_entity_name = False
+    _attr_has_entity_name = True
     _attr_attribution = ATTRIBUTION
 
     _ICONS = {
@@ -628,7 +634,7 @@ class FavoriteLocationStatusSensor(CoordinatorEntity[FavoriteLocationCoordinator
     ) -> None:
         super().__init__(coordinator)
         self._hass_ref = hass
-        self._attr_name = t("favorite_status_name", hass)
+        self._attr_translation_key = "status"
         self._attr_unique_id = f"{entry.entry_id}_site_status"
         self._attr_device_info = device_info(hass, entry)
         self.entity_id = f"sensor.at_charging_station_favorite_location_{site_slug}_status"
@@ -637,15 +643,15 @@ class FavoriteLocationStatusSensor(CoordinatorEntity[FavoriteLocationCoordinator
         return site_status(self.coordinator.data or {})
 
     @property
-    def native_value(self):
+    def native_value(self) -> StateType:
         return localized_site_status(self._status(), self._hass_ref)
 
     @property
-    def icon(self):
+    def icon(self) -> str | None:
         return self._ICONS.get(self._status(), "mdi:help-circle-outline")
 
     @property
-    def extra_state_attributes(self):
+    def extra_state_attributes(self) -> dict[str, Any]:
         # Raw key for automations — the state itself is localized.
         return {"site_status": self._status()}
 
@@ -656,10 +662,9 @@ class FavoriteLocationPlugAvailableSensor(CoordinatorEntity[FavoriteLocationCoor
     site, matching the bundled card's visible-plug-types filter. Created
     automatically, one per plug type present at the site."""
 
-    _attr_has_entity_name = False
+    _attr_has_entity_name = True
     _attr_attribution = ATTRIBUTION
     _attr_state_class = SensorStateClass.MEASUREMENT
-    _attr_icon = "mdi:ev-plug-ccs2"
 
     def __init__(
         self,
@@ -673,13 +678,14 @@ class FavoriteLocationPlugAvailableSensor(CoordinatorEntity[FavoriteLocationCoor
         self._plug_type = plug_type
         label = PLUG_TYPE_SHORT_LABELS.get(plug_type, plug_type)
         slug = PLUG_TYPE_SLUGS.get(plug_type) or slugify(plug_type)
-        self._attr_name = t("favorite_location_available_plug_name", hass, plug=label)
+        self._attr_translation_key = "available_plug"
+        self._attr_translation_placeholders = {"plug": label}
         self._attr_unique_id = f"{entry.entry_id}_available_{slug}"
         self._attr_device_info = device_info(hass, entry)
         self.entity_id = f"sensor.at_charging_station_favorite_location_{site_slug}_available_{slug}"
 
     @property
-    def native_value(self):
+    def native_value(self) -> StateType:
         connectors = (self.coordinator.data or {}).get("connectors", {})
         return sum(
             1
@@ -688,14 +694,14 @@ class FavoriteLocationPlugAvailableSensor(CoordinatorEntity[FavoriteLocationCoor
         )
 
     @property
-    def extra_state_attributes(self):
+    def extra_state_attributes(self) -> dict[str, Any]:
         return {"plug_type": self._plug_type}
 
 
 class FavoriteLocationConnectorStatusSensor(CoordinatorEntity[FavoriteLocationCoordinator], SensorEntity):
     """Current status of one specific connector at a favorite site."""
 
-    _attr_has_entity_name = False
+    _attr_has_entity_name = True
     _attr_attribution = ATTRIBUTION
 
     def __init__(
@@ -710,19 +716,19 @@ class FavoriteLocationConnectorStatusSensor(CoordinatorEntity[FavoriteLocationCo
         super().__init__(coordinator)
         self._hass_ref = hass
         self._evse_id = evse_id
-        prefix = t("favorite_location_connector_prefix", hass, n=index)
-        self._attr_name = f"{prefix} {t('favorite_status_name', hass)}"
+        self._attr_translation_key = "connector_status"
+        self._attr_translation_placeholders = {"n": str(index)}
         self._attr_unique_id = f"{entry.entry_id}_{evse_id}_status"
         self._attr_device_info = device_info(hass, entry)
         self.entity_id = f"sensor.at_charging_station_favorite_location_{site_slug}_connector_{index}_status"
 
     @property
-    def native_value(self):
+    def native_value(self) -> StateType:
         c = (self.coordinator.data or {}).get("connectors", {}).get(self._evse_id) or {}
         return localized_status(c.get("status"), self._hass_ref)
 
     @property
-    def icon(self):
+    def icon(self) -> str | None:
         c = (self.coordinator.data or {}).get("connectors", {}).get(self._evse_id) or {}
         return icon_for_status(c.get("status"))
 
@@ -730,12 +736,11 @@ class FavoriteLocationConnectorStatusSensor(CoordinatorEntity[FavoriteLocationCo
 class FavoriteLocationConnectorPowerSensor(CoordinatorEntity[FavoriteLocationCoordinator], SensorEntity):
     """Charging power (kW) of one specific connector at a favorite site."""
 
-    _attr_has_entity_name = False
+    _attr_has_entity_name = True
     _attr_attribution = ATTRIBUTION
     _attr_device_class = SensorDeviceClass.POWER
     _attr_native_unit_of_measurement = UnitOfPower.KILO_WATT
     _attr_state_class = SensorStateClass.MEASUREMENT
-    _attr_icon = "mdi:lightning-bolt"
 
     def __init__(
         self,
@@ -748,14 +753,14 @@ class FavoriteLocationConnectorPowerSensor(CoordinatorEntity[FavoriteLocationCoo
     ) -> None:
         super().__init__(coordinator)
         self._evse_id = evse_id
-        prefix = t("favorite_location_connector_prefix", hass, n=index)
-        self._attr_name = f"{prefix} {t('favorite_power_name', hass)}"
+        self._attr_translation_key = "connector_power"
+        self._attr_translation_placeholders = {"n": str(index)}
         self._attr_unique_id = f"{entry.entry_id}_{evse_id}_power"
         self._attr_device_info = device_info(hass, entry)
         self.entity_id = f"sensor.at_charging_station_favorite_location_{site_slug}_connector_{index}_power_kw"
 
     @property
-    def native_value(self):
+    def native_value(self) -> StateType:
         c = (self.coordinator.data or {}).get("connectors", {}).get(self._evse_id) or {}
         return c.get("power_kw")
 
@@ -765,12 +770,11 @@ class FavoriteLocationConnectorPriceSensor(CoordinatorEntity[FavoriteLocationCoo
     favorite site. 0 for explicitly free chargers; unknown when the operator
     reports no price."""
 
-    _attr_has_entity_name = False
+    _attr_has_entity_name = True
     _attr_attribution = ATTRIBUTION
     _attr_native_unit_of_measurement = "ct/kWh"
     _attr_state_class = SensorStateClass.MEASUREMENT
     _attr_suggested_display_precision = 1
-    _attr_icon = "mdi:cash"
 
     def __init__(
         self,
@@ -783,14 +787,14 @@ class FavoriteLocationConnectorPriceSensor(CoordinatorEntity[FavoriteLocationCoo
     ) -> None:
         super().__init__(coordinator)
         self._evse_id = evse_id
-        prefix = t("favorite_location_connector_prefix", hass, n=index)
-        self._attr_name = f"{prefix} {t('favorite_price_name', hass)}"
+        self._attr_translation_key = "connector_price"
+        self._attr_translation_placeholders = {"n": str(index)}
         self._attr_unique_id = f"{entry.entry_id}_{evse_id}_price"
         self._attr_device_info = device_info(hass, entry)
         self.entity_id = f"sensor.at_charging_station_favorite_location_{site_slug}_connector_{index}_price_ct_kwh"
 
     @property
-    def native_value(self):
+    def native_value(self) -> StateType:
         c = (self.coordinator.data or {}).get("connectors", {}).get(self._evse_id) or {}
         if c.get("free_of_charge"):
             return 0
@@ -800,9 +804,8 @@ class FavoriteLocationConnectorPriceSensor(CoordinatorEntity[FavoriteLocationCoo
 class FavoriteLocationConnectorPlugTypeSensor(CoordinatorEntity[FavoriteLocationCoordinator], SensorEntity):
     """Plug type(s) of one specific connector at a favorite site."""
 
-    _attr_has_entity_name = False
+    _attr_has_entity_name = True
     _attr_attribution = ATTRIBUTION
-    _attr_icon = "mdi:power-plug-outline"
 
     def __init__(
         self,
@@ -815,25 +818,26 @@ class FavoriteLocationConnectorPlugTypeSensor(CoordinatorEntity[FavoriteLocation
     ) -> None:
         super().__init__(coordinator)
         self._evse_id = evse_id
-        prefix = t("favorite_location_connector_prefix", hass, n=index)
-        self._attr_name = f"{prefix} {t('favorite_plug_type_name', hass)}"
+        self._attr_translation_key = "connector_plug_type"
+        self._attr_translation_placeholders = {"n": str(index)}
         self._attr_unique_id = f"{entry.entry_id}_{evse_id}_plug_type"
         self._attr_device_info = device_info(hass, entry)
         self.entity_id = f"sensor.at_charging_station_favorite_location_{site_slug}_connector_{index}_plug_type"
 
     @property
-    def native_value(self):
+    def native_value(self) -> StateType:
         c = (self.coordinator.data or {}).get("connectors", {}).get(self._evse_id) or {}
         plugs = c.get("plugs") or []
         return ", ".join(plugs) if plugs else None
 
 
 class FavoriteLocationConnectorOperatorSensor(CoordinatorEntity[FavoriteLocationCoordinator], SensorEntity):
-    """Operator of one specific connector at a favorite site."""
+    """Operator of one specific connector at a favorite site. Disabled by
+    default: it repeats the operator the site's summary sensor carries."""
 
-    _attr_has_entity_name = False
+    _attr_has_entity_name = True
+    _attr_entity_registry_enabled_default = False
     _attr_attribution = ATTRIBUTION
-    _attr_icon = "mdi:domain"
 
     def __init__(
         self,
@@ -846,14 +850,14 @@ class FavoriteLocationConnectorOperatorSensor(CoordinatorEntity[FavoriteLocation
     ) -> None:
         super().__init__(coordinator)
         self._evse_id = evse_id
-        prefix = t("favorite_location_connector_prefix", hass, n=index)
-        self._attr_name = f"{prefix} {t('favorite_operator_name', hass)}"
+        self._attr_translation_key = "connector_operator"
+        self._attr_translation_placeholders = {"n": str(index)}
         self._attr_unique_id = f"{entry.entry_id}_{evse_id}_operator"
         self._attr_device_info = device_info(hass, entry)
         self.entity_id = f"sensor.at_charging_station_favorite_location_{site_slug}_connector_{index}_operator"
 
     @property
-    def native_value(self):
+    def native_value(self) -> StateType:
         c = (self.coordinator.data or {}).get("connectors", {}).get(self._evse_id) or {}
         return c.get("operator")
 
@@ -861,11 +865,12 @@ class FavoriteLocationConnectorOperatorSensor(CoordinatorEntity[FavoriteLocation
 class FavoriteLocationConnectorIdSensor(CoordinatorEntity[FavoriteLocationCoordinator], SensorEntity):
     """The connector's own EvseID (diagnostic), for reference/copy from a
     dashboard — e.g. to set up an individual favorite for just this
-    connector elsewhere."""
+    connector elsewhere. Disabled by default: the summary sensor lists the
+    EvseID of every charge point in its `connectors` attribute."""
 
-    _attr_has_entity_name = False
+    _attr_has_entity_name = True
+    _attr_entity_registry_enabled_default = False
     _attr_attribution = ATTRIBUTION
-    _attr_icon = "mdi:identifier"
     _attr_entity_category = EntityCategory.DIAGNOSTIC
 
     def __init__(
@@ -879,12 +884,12 @@ class FavoriteLocationConnectorIdSensor(CoordinatorEntity[FavoriteLocationCoordi
     ) -> None:
         super().__init__(coordinator)
         self._evse_id = evse_id
-        prefix = t("favorite_location_connector_prefix", hass, n=index)
-        self._attr_name = f"{prefix} {t('favorite_station_id_name', hass)}"
+        self._attr_translation_key = "connector_station_id"
+        self._attr_translation_placeholders = {"n": str(index)}
         self._attr_unique_id = f"{entry.entry_id}_{evse_id}_station_id"
         self._attr_device_info = device_info(hass, entry)
         self.entity_id = f"sensor.at_charging_station_favorite_location_{site_slug}_connector_{index}_station_id"
 
     @property
-    def native_value(self):
+    def native_value(self) -> StateType:
         return self._evse_id
