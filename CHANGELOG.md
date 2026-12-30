@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Fixed: a dashboard with the card could jump back to the top while scrolling.** Every state change of any entity rebuilt the card, and for a moment it had no height. The card now stays in place, and its content is written only when it changes.
+
 ## 1.9.1 — 2026-12-27
 
 - **Fixed: a failed request wrote the coordinates of a radius overview into the log**, and into the message at the entry. aiohttp puts the whole address of a request into some of its messages; now only what went wrong is said. If you have posted a log of an earlier version, look for `latitude=` in it. The API key was never part of it.
