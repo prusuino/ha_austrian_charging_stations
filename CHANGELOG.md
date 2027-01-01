@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.9.3 — 2027-01-01
+
+- **Fixed: map markers of sites that are gone stayed for ever.** A site that left the radius stayed in Home Assistant as an unavailable entity. Such markers are now removed at the start. A site that is only hidden by a filter keeps its marker.
+- **Fixed: *closed* for a site that is out of service.** A site with all charge points out of service was shown as closed whenever its opening hours were unknown, or although it was open. *Closed* now only comes from opening hours that say so; otherwise the site is *out of service*.
+- Fixed: the triggers and conditions for favourites also took the sensors of the single charge points, so one change could fire twice and *all are available* on a device could never be true.
+
 ## 1.9.2 — 2026-12-30
 
 - **Fixed: a dashboard with the card could jump back to the top while scrolling.** Every state change of any entity rebuilt the card, and for a moment it had no height. The card now stays in place, and its content is written only when it changes.

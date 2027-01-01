@@ -88,7 +88,8 @@ def test_parse_point_flattens_station_and_point():
     assert own_location["latitude"] == 47.1
 
 
-def test_group_by_location_and_status():
+def test_group_by_location_and_status(freezer):
+    freezer.move_to("2026-11-09T12:00:00+01:00")  # a Monday at noon: within the opening hours of STATION
     points = [
         {"evseId": "AT*DAE*E0001", "status": "AVAILABLE", "connectorType": ["CCCS2"], "capacityKw": 150},
         {"evseId": "AT*DAE*E0002", "status": "OCCUPIED", "connectorType": ["STYPE2"], "capacityKw": 22},
@@ -106,7 +107,29 @@ def test_group_by_location_and_status():
     assert main["station_name"] == "Parkplatz Hauptplatz"
     assert site_status({**main, "open_24h": True}) == "available"
     assert site_status({**sites["AT/DAE/S78"], "open_24h": True}) == "out_of_service"
-    assert site_status(sites["AT/DAE/S78"]) == "closed"  # not 24h, every connector out of service
+    assert site_status(sites["AT/DAE/S78"]) == "out_of_service"  # every connector out of service during the opening hours
+    freezer.move_to("2026-11-08T12:00:00+01:00")  # the Sunday before: outside them
+    assert site_status(sites["AT/DAE/S78"]) == "closed"
+    assert site_status(main) == "closed"  # also with a charge point reported as available
     assert set(apply_filters(stations, 100, FILTER_ALL, FILTER_ALL, FILTER_ALL)) == {"AT*DAE*E0001"}
     assert set(apply_filters(stations, 0, FILTER_ALL, STATUS_AVAILABLE, FILTER_ALL)) == {"AT*DAE*E0001"}
     assert apply_filters(stations, 0, FILTER_ALL, FILTER_ALL, "Niemand") == {}
+
+
+def test_site_status_says_closed_only_when_the_hours_say_so(freezer):
+    broken = {"connectors": {"E1": {"status": "OutOfService"}, "E2": {"status": "OutOfService"}}}
+    _, hours = _convert_opening_hours(STATION["openingHours"])
+    unknown_24h, unknown = _convert_opening_hours(None)
+    assert (unknown_24h, unknown) == (False, [])
+
+    freezer.move_to("2026-11-09T12:00:00+01:00")  # a Monday at noon
+    # nothing known about the hours: broken, not closed
+    assert site_status({**broken, "open_24h": unknown_24h, "opening_times": unknown}) == "out_of_service"
+    assert site_status(broken) == "out_of_service"
+    # hours known, open at this moment: broken as well
+    assert site_status({**broken, "open_24h": False, "opening_times": hours}) == "out_of_service"
+    assert site_status({**broken, "open_24h": True}) == "out_of_service"
+
+    freezer.move_to("2026-11-08T12:00:00+01:00")  # the Sunday before: outside the hours
+    assert site_status({**broken, "open_24h": False, "opening_times": hours}) == "closed"
+    assert site_status({**broken, "open_24h": unknown_24h, "opening_times": unknown}) == "out_of_service"

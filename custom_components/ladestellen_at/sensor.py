@@ -588,8 +588,8 @@ class FavoriteLocationSensor(CoordinatorEntity[FavoriteLocationCoordinator], Sen
             # known to be occupied either.
             "count_unknown": location.get("count_unknown", 0),
             "available_by_plug_type": available_by_plug_type,
-            # Derived overall site status — "closed" distinguishes a non-24h
-            # site outside opening hours from a genuinely broken 24h site.
+            # Derived overall site status — "closed" is a site outside its
+            # known opening hours, "out_of_service" one where nothing works.
             "site_status": status,
             "site_status_text": localized_site_status(status, self._hass_ref),
             "operator": location.get("operator"),
@@ -614,10 +614,9 @@ class FavoriteLocationSensor(CoordinatorEntity[FavoriteLocationCoordinator], Sen
 
 
 class FavoriteLocationStatusSensor(CoordinatorEntity[FavoriteLocationCoordinator], SensorEntity):
-    """Derived overall status of the whole favorite site — "closed"
-    distinguishes a non-24h site outside opening hours from a genuinely
-    broken 24h site (the source has no opening-hours data, see
-    coordinator.site_status)."""
+    """Derived overall status of the whole favorite site — "closed" is a
+    site outside its known opening hours, "out_of_service" one where no
+    charge point works (see coordinator.site_status)."""
 
     _attr_has_entity_name = True
     _attr_attribution = ATTRIBUTION

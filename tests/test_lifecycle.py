@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from unittest.mock import patch
 
-from homeassistant.config_entries import ConfigEntryState
+from homeassistant.config_entries import ConfigEntryDisabler, ConfigEntryState
 from homeassistant.core import HomeAssistant, State
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.helpers import entity_registry as er, issue_registry as ir
@@ -136,7 +136,8 @@ async def test_radius_entry_with_its_filters(hass: HomeAssistant, aioclient_mock
     assert entry.options[CONF_OPERATOR] == FILTER_ALL
 
 
-async def test_map_markers_one_per_site(hass: HomeAssistant, aioclient_mock, enable_custom_integrations) -> None:
+async def test_map_markers_one_per_site(hass: HomeAssistant, aioclient_mock, enable_custom_integrations, freezer) -> None:
+    freezer.move_to("2026-11-09T12:00:00+01:00")  # a Monday at noon: the shop is open
     sites = _sites()
     _serve_radius(aioclient_mock, sites)
     entry = _entry(hass, RADIUS)
@@ -152,8 +153,8 @@ async def test_map_markers_one_per_site(hass: HomeAssistant, aioclient_mock, ena
     assert mitte.attributes["icon"] == "mdi:ev-station"
     full = _marker(hass, entry, "FULL")  # a single occupied charge point
     assert (full.attributes["status"], full.attributes["icon"]) == (localized_status("Occupied", hass), "mdi:car-electric")
-    shop = _marker(hass, entry, "SHOP")  # out of service at a site with opening hours: closed
-    assert (shop.attributes["status"], shop.attributes["icon"]) == (localized_site_status("closed", hass), "mdi:alert-circle-outline")
+    shop = _marker(hass, entry, "SHOP")  # out of service during its opening hours: not "closed"
+    assert (shop.attributes["status"], shop.attributes["icon"]) == (localized_status("OutOfService", hass), "mdi:alert-circle-outline")
     broken = _marker(hass, entry, "BROKEN")  # everything out of service at a 24 h site
     assert broken.attributes["status"] == localized_site_status("out_of_service", hass)
     odd = _marker(hass, entry, "ODD")  # no status, no operator, no name: the town stands in
@@ -402,3 +403,66 @@ async def test_favorite_site_follows_its_charge_points(hass: HomeAssistant, aioc
     await hass.async_block_till_done()
     summary = _state(hass, "sensor", entry, "available")
     assert summary.state == "0" and "connectors" not in summary.attributes
+
+
+# ----- closed or out of service on the map --------------------------------------
+
+
+async def test_marker_says_closed_only_outside_known_opening_hours(
+    hass: HomeAssistant, aioclient_mock, enable_custom_integrations, freezer
+) -> None:
+    freezer.move_to("2026-11-08T12:00:00+01:00")  # a Sunday: the shop of _sites is closed
+    sites = [
+        *_sites(),
+        _site("NOHOURS", "Ohne Zeiten", 2.5, _point("E9", "OUTOFORDER"), openingHours=None),
+        _site("NOHOURS2", "Ohne Zeiten, zwei", 2.6, _point("E10", "OUTOFORDER"), _point("E11", "OUTOFORDER"), openingHours=[]),
+        _site("SHOP2", "Zwei im Laden", 3.5, _point("E12", "OUTOFORDER"), _point("E13"), openingHours=STATION["openingHours"]),
+    ]
+    _serve_radius(aioclient_mock, sites)
+    entry = _entry(hass, RADIUS)
+    await _setup(hass, entry)
+    assert _marker(hass, entry, "SHOP").attributes["status"] == localized_site_status("closed", hass)
+    assert _marker(hass, entry, "SHOP2").attributes["status"] == localized_site_status("closed", hass)
+    assert _marker(hass, entry, "NOHOURS").attributes["status"] == localized_status("OutOfService", hass)
+    assert _marker(hass, entry, "NOHOURS2").attributes["status"] == localized_site_status("out_of_service", hass)
+    assert _marker(hass, entry, "BROKEN").attributes["status"] == localized_site_status("out_of_service", hass)
+
+
+# ----- markers of sites that are gone -------------------------------------------
+
+
+def _marker_row(registry: er.EntityRegistry, entry: MockConfigEntry, site: str, name: str) -> str:
+    return registry.async_get_or_create(
+        "geo_location", DOMAIN, f"{DOMAIN}_loc_{entry.entry_id}_AT/DAE/{site}", config_entry=entry, suggested_object_id=name
+    ).entity_id
+
+
+async def test_markers_of_sites_that_left_the_registry_are_removed_at_setup(
+    hass: HomeAssistant, aioclient_mock, enable_custom_integrations
+) -> None:
+    _serve_radius(aioclient_mock, _sites())
+    entry = _entry(hass, RADIUS, options={CONF_MIN_POWER_KW: 50})
+    other = _entry(hass, RADIUS, disabled_by=ConfigEntryDisabler.USER)
+    registry = er.async_get(hass)
+    gone = _marker_row(registry, entry, "GONE", "gone")
+    filtered_out = _marker_row(registry, entry, "SLOW", "slow")  # still in the radius, hidden by the power filter
+    shown = _marker_row(registry, entry, "MITTE", "mitte")
+    foreign = _marker_row(registry, other, "GONE", "gone_elsewhere")
+    sensor = registry.async_get_or_create("sensor", DOMAIN, f"{entry.entry_id}_free_gone", config_entry=entry).entity_id
+    await _setup(hass, entry)
+    assert registry.async_get(gone) is None
+    assert hass.states.get(gone) is None
+    assert registry.async_get(filtered_out) is not None
+    assert hass.states.get(shown).state == "1.0"
+    assert registry.async_get(foreign) is not None  # another entry's marker
+    assert registry.async_get(sensor) is not None  # not a marker
+
+
+async def test_markers_stay_when_the_first_answer_is_empty(hass: HomeAssistant, aioclient_mock, enable_custom_integrations) -> None:
+    _serve_radius(aioclient_mock, [])
+    entry = _entry(hass, RADIUS)
+    registry = er.async_get(hass)
+    kept = _marker_row(registry, entry, "MITTE", "mitte")
+    await _setup(hass, entry)
+    assert entry.state is ConfigEntryState.LOADED
+    assert registry.async_get(kept) is not None
